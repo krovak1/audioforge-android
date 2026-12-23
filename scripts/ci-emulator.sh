@@ -15,8 +15,9 @@ for i in range(0, len(s), 8000): print("SNIMEK", f"{sys.argv[2]}-{sys.argv[1]}",
 P
 }
 fail() { echo "::error title=API $API: $1::$(echo "$2" | tr '\n' ' ' | cut -c1-900)"; FAILED=1; }
-has() { text "$1" | grep -qF "$2" || fail "Na obrazovce $1 chybí: $2" "$(text "$1")"; }
-tap() { local xy; xy=$(python3 scripts/ci_ui.py find "shots/$2.xml" "$1" "$3"); [ -z "$xy" ] && { fail "Nenalezeno: $1" "$2: $(text "$2")"; return 1; }; adb shell input tap $xy; }
+# pomalý emulátor kreslí se zpožděním: než se to ohlásí jako chyba, obrazovka se načte znovu
+has() { local n; for n in 1 2 3; do text "$1" | grep -qF "$2" && return 0; sleep 3; ui "$1"; done; fail "Na obrazovce $1 chybí: $2" "$(text "$1")"; }
+tap() { local xy n; for n in 1 2 3 4; do xy=$(python3 scripts/ci_ui.py find "shots/$2.xml" "$1" "$3"); [ -n "$xy" ] && { adb shell input tap $xy; return 0; }; sleep 3; ui "$2"; done; fail "Nenalezeno: $1" "$2: $(text "$2")"; return 1; }
 crash() {
   local f; f=$(adb logcat -d | grep -A 40 "FATAL EXCEPTION" | head -80)
   if echo "$f" | grep -q "$PKG"; then fail "PÁD: $1" "$(echo "$f" | grep -E 'Caused by|Exception|Error|at cz\.marek' | awk '!s[$0]++' | head -14)"; echo "$f"; fi
@@ -34,6 +35,7 @@ plays() { # zvuk opravdu běží: poloha se posouvá
 
 adb logcat -G 8M; adb logcat > shots/zaznam.txt 2>/dev/null &
 adb install -r debug.apk || { fail "Instalace" ""; exit 1; }
+adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity; sleep 9; crash "první spuštění"; shot 01-vitejte; has 01-vitejte "Vítejte v AudioForge"
 
