@@ -47,6 +47,19 @@ class LogicTest {
                 yes(l.zipWithNext().count { (a, b) -> Home.lead(a) == Home.lead(b) } <= 3, "za sebou")
             }
         }
+        // každý mix drží jeden styl
+        val st = Home.styles(all)
+        for (d in 0 until 40) Home.makeDaily(all, "s$d", 5).forEach { m ->
+            eq(m.ids.map { st.getValue(it) }.toSet().size, 1); yes(m.name.isNotEmpty()) }
+        yes(Home.makeDaily(all, "x", 5).map { it.name }.toSet().size >= 5, "různé styly")
+        eq(listOf("Eurodance", "Heavy Metal", "Pop Rock", "Dance-Pop", "Hip-Hop/Rap", "Other", "Vocal Trance", "Synthpop", "Therapy", "Alternative Rock", "(17)", "R&B").map { Home.style(it) },
+            listOf("Taneční", "Metal", "Rock", "Taneční", "Hip-hop a R&B", "", "Taneční", "Pop", "Therapy", "Rock", "(17)", "Hip-hop a R&B"))
+        eq(Home.styles(listOf(Track("1", artist = "A", genre = "House"), Track("2", artist = "A"), Track("3", artist = "B")))["2"], "Taneční")
+        // rok rozdělí velký styl na období
+        val rock = (0 until 200).map { Track("r$it", title = "R$it", artist = "B${it / 2}", album = "X$it", genre = "Rock", year = if (it < 100) "1994" else "2005", duration = 200_000) }
+        eq(Home.themes(rock).map { it.name }, listOf("Rock · 1990–1999", "Rock · 2000–2009"))
+        // hudba bez žánrů i roků nezůstane bez mixů
+        yes(Home.makeDaily(rock.map { it.copy(genre = "", year = "") }, "x", 5).size >= 3)
         eq(Home.makeDaily(all, "x", 5).map { it.ids }, Home.makeDaily(all, "x", 5).map { it.ids })
         yes(Home.makeDaily(all, "x", 5).map { it.ids } != Home.makeDaily(all, "y", 5).map { it.ids })
         yes(Home.makeDaily(teens, "x", 5).isNotEmpty(), "malá knihovna")
@@ -90,7 +103,10 @@ class LogicTest {
         val q = Home.stream(l, emptyList(), emptyMap(), 40, Random(3), now)
         eq(q.size, 40); eq(q.toSet().size, 40)
         yes(q.windowed(4).all { w -> w.map { it.artist }.toSet().size == 4 }, "interpret se vrací až po čase")
-        val fav = q.count { it.artist.drop(1).toInt() < 6 }
+        val sq = q.map { it.genre }
+        yes(sq.zipWithNext().count { (a, b) -> a != b } <= 12, "styl drží ${sq.zipWithNext().count { (a, b) -> a != b }}")
+        val fav = (1..20).sumOf { r -> Home.stream(l, emptyList(), emptyMap(), 40, Random(r), now).count { it.artist.drop(1).toInt() < 6 } } / 20.0
+        yes(fav >= 8, "oblíbení $fav, náhodou by byli 4"); yes(q.count { it.plays == 0 } >= 10, "i neznámé")
         yes(fav >= 10, "oblíbení $fav"); yes(q.count { it.plays == 0 } >= 10, "i neznámé")
         val more = Home.stream(l, q, emptyMap(), 40, Random(4), now)
         yes((q + more).toSet().size == 80 && more[0].artist != q.last().artist, "pokračování se neopakuje")

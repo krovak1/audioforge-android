@@ -11,3 +11,4 @@
 - Widgety 4×1 a 4×2: přehrávač a obaly, které hudbu pustí na jedno klepnutí bez otevření aplikace.
 - Po připojení vybraného autorádia hudba sama naváže tam, kde skončila.
 - Proud: hudba podle vás, která nekončí. Učí se z toho, co posloucháte a co přeskočíte. Na Domů i na widgetech.
+- Daily Mixy a náhodné playlisty drží jeden styl a podle možnosti i jedno období.

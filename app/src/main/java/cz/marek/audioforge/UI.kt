@@ -75,6 +75,7 @@ fun Cover(t: Track?, title: String, modifier: Modifier, corner: Dp = 12.dp) {
 /** Obal alba, čtyři obaly mixu nebo iniciály. */
 @Composable
 fun TileCover(t: Tile, modifier: Modifier, corner: Dp = 12.dp, strip: Boolean = true) {
+    if (t.kind == "flow") return Image(FlowArt.bitmap.asImageBitmap(), "Proud", modifier.clip(RoundedCornerShape(corner)), contentScale = ContentScale.Crop)
     Box(modifier.clip(RoundedCornerShape(corner))) {
         if (t.covers.size == 4) Column(Modifier.fillMaxSize()) {
             for (r in 0..1) Row(Modifier.weight(1f)) { for (c in 0..1) Cover(t.covers[r * 2 + c], t.covers[r * 2 + c].album.ifEmpty { t.title }, Modifier.weight(1f).fillMaxHeight(), 0.dp) }
@@ -86,18 +87,18 @@ fun TileCover(t: Tile, modifier: Modifier, corner: Dp = 12.dp, strip: Boolean = 
 }
 
 @Composable
-fun PlayBadge(size: Dp, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun PlayBadge(size: Dp, onClick: () -> Unit, modifier: Modifier = Modifier, on: Boolean = false) {
     Box(modifier.size(size).clip(CircleShape).background(accentBrush()).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(Icons.Default.PlayArrow, "Přehrát", tint = Color.White, modifier = Modifier.size(size * .66f))
+        Icon(if (on) Icons.Default.Pause else Icons.Default.PlayArrow, if (on) "Pozastavit" else "Přehrát", tint = Color.White, modifier = Modifier.size(size * .66f))
     }
 }
 
 // ============================================================ dlaždice a řádky
-fun playTile(vm: AppVM, t: Tile) { if (t.tracks.isNotEmpty()) Engine.play(t.tracks) }
+fun playTile(vm: AppVM, t: Tile) { if (t.kind == "flow") vm.toggleFlow() else if (t.tracks.isNotEmpty()) Engine.play(t.tracks) }
 
-fun openTile(vm: AppVM, t: Tile) { if (t.kind == "song") playTile(vm, t) else vm.stack.add(t) }
+fun openTile(vm: AppVM, t: Tile) { if (t.kind == "song" || t.kind == "flow") playTile(vm, t) else vm.stack.add(t) }
 
-fun menuTile(vm: AppVM, t: Tile) { vm.menuTitle = t.title; vm.menuTracks = t.tracks }
+fun menuTile(vm: AppVM, t: Tile) { if (t.tracks.isEmpty()) return; vm.menuTitle = t.title; vm.menuTracks = t.tracks }
 
 @Composable
 fun TileCard(vm: AppVM, t: Tile, modifier: Modifier, mode: String) {
@@ -105,7 +106,7 @@ fun TileCard(vm: AppVM, t: Tile, modifier: Modifier, mode: String) {
     Column(modifier.combinedClickable(remember { MutableInteractionSource() }, null, onLongClick = { menuTile(vm, t) }) { openTile(vm, t) }) {
         Box {
             TileCover(t, Modifier.fillMaxWidth().aspectRatio(1f))
-            if (!small && t.kind != "song") PlayBadge(if (mode == "big") 42.dp else 34.dp, { playTile(vm, t) }, Modifier.align(Alignment.BottomEnd).padding(6.dp))
+            if (!small && t.kind != "song") PlayBadge(if (mode == "big") 42.dp else 34.dp, { playTile(vm, t) }, Modifier.align(Alignment.BottomEnd).padding(6.dp), t.kind == "flow" && Engine.flow && Engine.wants)
         }
         Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = if (small) 12.sp else 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
         if (t.sub.isNotEmpty()) Text(t.sub, fontSize = 11.sp, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -119,7 +120,7 @@ fun TileRow(vm: AppVM, t: Tile, compact: Boolean) {
         TileCover(t, Modifier.size(if (compact) 28.dp else 54.dp), if (compact) 6.dp else 10.dp, strip = false)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!compact) Text(listOf(t.sub, if (t.kind != "song" && t.kind != "artist") plural(t.tracks.size) else "").filter { it.isNotEmpty() }.joinToString(" · "),
+            if (!compact) Text(listOf(t.sub, if (t.tracks.isNotEmpty() && t.kind != "song" && t.kind != "artist") plural(t.tracks.size) else "").filter { it.isNotEmpty() }.joinToString(" · "),
                 fontSize = 12.sp, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (compact) Text(t.sub, fontSize = 12.sp, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp).padding(start = 8.dp))
@@ -309,7 +310,6 @@ fun HomeTab(vm: AppVM) {
     var edit by remember { mutableStateOf(false) }
     if (Library.all.isEmpty() && Library.saved.isEmpty()) return Welcome(vm)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item(key = "proud") { Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp)) { FlowCard(vm) } }
         item(key = "nahodne") {
             val a = vm.album
             val p = vm.playlist
@@ -329,27 +329,6 @@ fun HomeTab(vm: AppVM) {
         }
     }
     if (edit) HomeEdit(vm) { edit = false }
-}
-
-/** Karta Proudu: jedno klepnutí a hraje hudba podle vás, která nekončí. */
-@Composable
-fun FlowCard(vm: AppVM) {
-    val on = Engine.flow && Engine.wants
-    var t by remember { mutableStateOf(0f) }
-    // vlny plynou, jen když Proud hraje
-    LaunchedEffect(on) { var last = 0L; while (on) withFrameMillis { n -> if (n - last >= 40) { if (last > 0) t += (n - last).coerceAtMost(100) / 900f; last = n } } }
-    Box(Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(16.dp)).clickable { vm.toggleFlow() }
-        .drawBehind { drawIntoCanvas { FlowArt.draw(it.nativeCanvas, size.width, size.height, t) }; drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .5f), Color.Black.copy(alpha = .12f)))) }) {
-        Row(Modifier.fillMaxSize().padding(start = 16.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Proud", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 23.sp)
-                Text("Hudba podle vás, která nekončí", color = Color.White.copy(alpha = .9f), fontSize = 13.sp)
-            }
-            Box(Modifier.size(50.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
-                Icon(if (on) Icons.Default.Pause else Icons.Default.PlayArrow, if (on) "Pozastavit Proud" else "Pustit Proud", tint = Color(0xFF155E75), modifier = Modifier.size(30.dp))
-            }
-        }
-    }
 }
 
 @Composable

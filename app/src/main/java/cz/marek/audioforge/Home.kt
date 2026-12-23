@@ -179,28 +179,40 @@ object Home {
         for (t in pool) if (t.plays > 0) { who.merge(lead(t), min(t.plays, 30), Int::plus); style.merge(fold(t.genre), min(t.plays, 30), Int::plus) }
         val used = last.mapTo(HashSet()) { it.id }
         val songs = last.mapTo(HashSet()) { lead(it) + "|" + fold(it.title) }
-        val out = ArrayList(last.takeLast(6))
+        val out = ArrayList(last.takeLast(8))
         val skip = out.size
         fun weight(t: Track): Double {
             val a = lead(t)
-            val w = 1 + 1.6 * (who[a] ?: 0).toDouble().pow(.5) + (if (t.genre.isEmpty()) 0.0 else .5 * (style[fold(t.genre)] ?: 0).toDouble().pow(.5)) + .3 * min(t.plays, 20)
+            val w = 1 + 2.4 * (who[a] ?: 0).toDouble().pow(.5) + (if (t.genre.isEmpty()) 0.0 else .5 * (style[fold(t.genre)] ?: 0).toDouble().pow(.5)) + .3 * min(t.plays, 20)
             val age = now - t.last
             val rest = when { t.last == 0L -> 1.0; age < DAY / 6 -> .01; age < DAY -> .15; age < 7 * DAY -> .5; else -> 1.2 }
             return w * rest * .5.pow((skips[a] ?: 0.0).coerceAtMost(6.0))
         }
+        val st = styles(pool)
         val base = pool.filter { it.id !in used }.map { it to weight(it) }
         repeat(n) { i ->
             val near = out.takeLast(4).mapTo(HashSet()) { lead(it) }
             val disc = out.takeLast(8).mapTo(HashSet()) { fold(it.album) }.apply { remove("") }
+            // styl se drží několik skladeb za sebou a pak se plynule vymění
+            val tail = out.lastOrNull()
+            val now0 = tail?.let { st[it.id] }.orEmpty()
+            val run = if (now0.isEmpty()) 0 else out.takeLastWhile { st[it.id] == now0 }.size
+            val y = tail?.year?.toIntOrNull()
+            fun near(t: Track): Double {
+                val same = now0.isEmpty() || st[t.id] == now0
+                val a = if (now0.isEmpty()) 1.0 else if (run >= 6) (if (same) .02 else 1.0) else if (same) 1.0 else .02
+                val z = t.year.toIntOrNull()
+                return a * if (y != null && z != null && kotlin.math.abs(y - z) > 10) .5 else 1.0
+            }
             fun ok(t: Track) = t.id !in used && (lead(t) + "|" + fold(t.title)) !in songs
             fun draw(f: (Track) -> Boolean): Track? {
                 var best: Track? = null
                 var top = -1.0
-                for ((t, w) in base) if (ok(t) && f(t)) { val x = rng.nextDouble().pow(1 / w); if (x > top) { top = x; best = t } }
+                for ((t, w) in base) if (ok(t) && f(t)) { val x = rng.nextDouble().pow(1 / (w * near(t))); if (x > top) { top = x; best = t } }
                 return best
             }
             val fresh = (skip + i) % 4 == 3
-            val t = (if (fresh) draw { it.plays == 0 && lead(it) !in near && fold(it.album) !in disc } else null)
+            val t = (if (fresh) draw { it.plays == 0 && (now0.isEmpty() || st[it.id] == now0) && lead(it) !in near && fold(it.album) !in disc } else null)
                 ?: draw { lead(it) !in near && fold(it.album) !in disc } ?: draw { lead(it) != out.lastOrNull()?.let(::lead) } ?: draw { true } ?: return@repeat
             out += t
             used += t.id
@@ -244,24 +256,85 @@ object Home {
     fun makeDaily(all: List<Track>, day: String, now: Long): List<Mix> {
         val rng = Random(day.hashCode())
         val pool = songs(all)
-        // oblíbené žánry mají větší šanci, ale každý den to vyjde jinak
-        val themes = genres(pool).values.filter { variety(it.second) >= MIN_MIX }.map { g ->
-            g to rng.nextDouble().pow(1 / g.second.sumOf { 1.0 + 2 * min(it.plays, 20) }.pow(.5))
-        }.sortedByDescending { it.second }.map { it.first }
-        val rest = decades(pool).filter { variety(it.value) >= MIN_MIX }.map { decadeName(it.key) to it.value }.shuffled(rng)
-        val small = variety(pool) < MIN_MIX * 2
+        val themes = themes(pool).map { it to rng.nextDouble().pow(1 / it.tracks.sumOf { t -> 1.0 + 2 * min(t.plays, 20) }.pow(.5)) }
+            .sortedByDescending { it.second }.map { it.first }
         val used = HashSet<String>()
+        val per = HashMap<String, Int>()
         val out = ArrayList<Mix>()
-        for ((name, l) in themes + rest + List(MIXES) { "" to pool }) {
+        // nejdřív každý styl nejvýš dvakrát, až pak další období téhož stylu
+        for (cap in listOf(1, 2, MIXES)) for (x in themes) {
             if (out.size == MIXES) break
-            val free = l.filter { it.id !in used }
-            if (variety(free) >= MIN_MIX || small && name.isEmpty() && free.size >= 8) {
-                val m = pick(free, MIX_LEN, rng, now, small)
-                used += m.map { it.id }
-                out += Mix(name, m.map { it.id })
-            }
+            if ((per[x.style] ?: 0) >= cap) continue
+            val free = x.tracks.filter { it.id !in used }
+            if (variety(free) < MIN_MIX) continue
+            val m = pick(free, MIX_LEN, rng, now)
+            used += m.map { it.id }
+            per.merge(x.style, 1, Int::plus)
+            out += Mix(x.name, m.map { it.id })
+        }
+        // malá knihovna, nebo hudba bez žánrů a roků: raději něco než nic
+        while (out.size < MIXES) {
+            val free = pool.filter { it.id !in used }
+            if (out.isNotEmpty() && themes.isNotEmpty() || variety(free) < MIN_MIX && free.size < 8) break
+            val m = pick(free, MIX_LEN, rng, now, variety(free) < MIN_MIX)
+            used += m.map { it.id }
+            out += Mix("", m.map { it.id })
         }
         return out
+    }
+
+    /** Téma mixu: jeden styl, a když je hudby dost, i jedno období. */
+    class Theme(val style: String, val name: String, val tracks: List<Track>)
+
+    fun themes(pool: List<Track>): List<Theme> {
+        val st = styles(pool)
+        val out = ArrayList<Theme>()
+        for ((style, l) in pool.groupBy { st[it.id].orEmpty() }.toSortedMap()) {
+            fun name(d: Int?) = listOfNotNull(style.ifEmpty { null }, d?.let { decadeName(it) }).joinToString(" · ")
+            val dec = decades(l).filter { variety(it.value) >= MIN_MIX }
+            dec.forEach { (d, x) -> out += Theme(style, name(d), x) }
+            val rest = if (dec.isEmpty()) l else l.toHashSet().let { r -> dec.values.forEach { r.removeAll(it.toSet()) }; l.filter { it in r } }
+            if (style.isNotEmpty() && variety(rest) >= MIN_MIX) out += Theme(style, style, rest)
+        }
+        return out
+    }
+
+    // příbuzné žánry patří k sobě; rozhoduje první shoda, proto je Metal před Rockem a Taneční před Popem
+    private val STYLES = listOf(
+        "Pro děti" to listOf("child", "kids", "detsk", "pohad"),
+        "Vánoce" to listOf("christmas", "xmas", "vanoc", "koled"),
+        "Film a klasika" to listOf("classic", "klasi", "soundtrack", "score", "film", "opera", "baro", "symphon", "ost"),
+        "Metal" to listOf("metal", "hardcore punk", "djent", "grindcore"),
+        "Klidná" to listOf("ambient", "chill", "lounge", "downtempo", "new age", "relax", "easy listening", "trip-hop", "trip hop", "meditat"),
+        "Hip-hop a R&B" to listOf("hip-hop", "hip hop", "hiphop", "rap", "r&b", "rnb", "trap", "soul", "funk", "urban"),
+        "Taneční" to listOf("dance", "euro", "house", "techno", "trance", "edm", "electro", "disco", "drum", "dnb", "hardstyle", "rave", "dubstep", "club", "bass", "breakbeat", "jungle", "hardcore", "tanec"),
+        "Reggae a latino" to listOf("reggae", "ska", "latin", "salsa", "dub", "bachata"),
+        "Jazz a blues" to listOf("jazz", "blues", "swing", "bossa"),
+        "Folk a country" to listOf("folk", "country", "tramp", "bluegrass", "acoustic", "celtic", "singer", "pisnickar"),
+        "Dechovka a lidové" to listOf("dechov", "lidov", "polka", "cimbal"),
+        "Rock" to listOf("rock", "punk", "grunge", "indie", "alternativ", "new wave", "bigbit", "emo"),
+        "Pop" to listOf("pop", "schlager", "k-pop", "top 40", "chanson", "oldies"),
+    )
+
+    fun style(genre: String): String {
+        for (g in genre.split('/', ';', ',', '|', '\\')) {
+            val k = fold(g.trim())
+            if (k in NOGENRE || k.all { it.isDigit() }) continue
+            // jeden žánr = krátká slova jen celá („rap“ není v „therapy“), delší i jako část
+            val words = k.split(' ', '-', '_').toSet()
+            return STYLES.firstOrNull { (_, l) -> l.any { if (it.length <= 3) it in words || it == "pop" && k.endsWith(it) else it in k } }?.first ?: g.trim()
+        }
+        return ""
+    }
+
+    /** Styl každé skladby; chybí-li žánr, převezme se ten, který má interpret nejčastěji. */
+    fun styles(l: List<Track>): Map<String, String> {
+        val memo = HashMap<String, String>()
+        val own = l.associate { it.id to memo.getOrPut(it.genre) { style(it.genre) } }
+        val who = HashMap<String, HashMap<String, Int>>()
+        for (t in l) own.getValue(t.id).let { if (it.isNotEmpty()) who.getOrPut(lead(t)) { HashMap() }.merge(it, 1, Int::plus) }
+        val main = who.mapValues { (_, m) -> m.maxBy { it.value }.key }
+        return l.associate { t -> t.id to own.getValue(t.id).ifEmpty { main[lead(t)].orEmpty() } }
     }
 
     fun mix(key: String, title: String, l: List<Track>, prefix: String = "") =
@@ -272,15 +345,15 @@ object Home {
         return l.filter { it.tracks.size >= 4 }.ifEmpty { l }.randomOrNull()
     }
 
-    /** Uložený playlist, nebo namátkou složený z jednoho žánru, desetiletí či ze všeho. */
+    /** Uložený playlist, nebo namátkou složený z jednoho stylu a období. */
     fun randomPlaylist(all: List<Track>, saved: List<Tile>, avoid: String?, rng: Random = Random.Default): Tile? {
         val pool = songs(all)
         val lists = saved.filter { it.key != avoid && it.tracks.isNotEmpty() }
         fun ok(l: List<Pair<String, List<Track>>>) = l.filter { "random:" + it.first != avoid }
-        val g = ok(genres(pool).values.filter { variety(it.second) >= MIN_MIX })
-        val d = ok(decades(pool).filter { variety(it.value) >= MIN_MIX }.map { decadeName(it.key) to it.value })
-        val any = ok(if (pool.isEmpty()) emptyList() else listOf("Od všeho něco" to pool))
-        val kinds = List(min(2, lists.size)) { null } + List(min(2, g.size)) { g } + listOf(d, any).filter { it.isNotEmpty() }
+        val g = ok(themes(pool).map { it.name to it.tracks })
+        // namátkou ze všeho, jen když se žádné téma složit nedá
+        val any = if (g.isNotEmpty()) emptyList() else ok(if (pool.isEmpty()) emptyList() else listOf("Od všeho něco" to pool))
+        val kinds = List(min(2, lists.size)) { null } + List(min(3, g.size)) { g } + listOf(any).filter { it.isNotEmpty() }
         if (kinds.isEmpty()) return null
         val k = kinds.random(rng) ?: return lists.random(rng)
         val (name, l) = k.random(rng)
@@ -299,10 +372,12 @@ object Home {
             val tiles: List<Tile> = when (s.id) {
                 "daily" -> {
                     val by = all.associateBy { it.id }
-                    daily.mapIndexedNotNull { i, m ->
+                    val mixes = daily.mapIndexedNotNull { i, m ->
                         val l = m.ids.mapNotNull { by[it] }
                         if (l.isEmpty()) null else mix("daily$i", "Daily Mix ${i + 1}", l, m.name)
                     }
+                    // Proud stojí před Daily Mixy
+                    if (mixes.isEmpty()) mixes else listOf(Tile("flow", "flow", "Proud", "Hudba podle vás, která nekončí", emptyList())) + mixes
                 }
                 "recent" -> albums(told).filter { a -> a.tracks.any { it.last > 0 } }.sortedByDescending { a -> a.tracks.maxOf { it.last } }.take(20)
                 "added" -> als.sortedWith(compareByDescending<Tile> { a -> a.tracks.maxOf { it.added } / DAY }
