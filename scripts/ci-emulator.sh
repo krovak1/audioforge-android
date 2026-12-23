@@ -29,7 +29,7 @@ plays() { # zvuk opravdu běží: poloha se posouvá
   ui "_t"; local a b; a=$(text _t | grep -oE '[0-9]+:[0-9]{2}' | head -1); sleep 5; ui "_t"; b=$(text _t | grep -oE '[0-9]+:[0-9]{2}' | head -1)
   local s; s=$(adb shell dumpsys media_session | grep -A30 "$PKG" | grep -m1 'state=')
   echo "HRAJE $1: $a → $b | $s"
-  echo "$s" | grep -qE 'state=(PLAYING|3|PLAYING\(3\))' || fail "Nehraje: $1" "$s; $(adb logcat -d | grep -iE 'ExoPlayerImplInternal|CloudError|Playback error' | tail -8)"
+  echo "$s" | grep -qE 'state=(PLAYING|3|PLAYING\(3\))' || { fail "Nehraje: $1" "$s"; echo "ZAZNAM $1"; adb logcat -d | grep -E "$PKG|MediaSession|ExoPlayer|AudioFocus|ActivityManager| $(adb shell pidof $PKG | tr -d '\r') " | tail -70 | cut -c1-260; }
 }
 
 adb install -r debug.apk || { fail "Instalace" ""; exit 1; }
@@ -49,7 +49,7 @@ tap "Přehrát" 02-domu-telefon; sleep 6; crash "přehrání z telefonu"; plays 
 go() { adb shell "am start -n $PKG/.MainActivity --ei tab $1 $2" >/dev/null; sleep "${3:-3}"; }
 go 3 "--es dav 'http://10.0.2.2:8088/dav|marek|tajne heslo|/Hudba'" 30; crash "cloud"; shot 04-cloud; has 04-cloud "Přehrát složku"
 adb shell input keyevent 4; sleep 3; shot 04b; has 04b "V knihovně 52 skladeb"
-go 0 "" 5; shot 05-domu; has 05-domu "Daily Mix"; has 05-domu "Umělec"
+go 0 "" 5; shot 05-domu; has 05-domu "Daily Mix"; has 05-domu "Umělec"; has 05-domu "Proud"
 adb shell input swipe 160 500 160 150 300; sleep 2; shot 05b-domu; adb shell input swipe 160 150 160 500 300
 for v in big small list compact; do go 0 "--es velikost $v" 2; adb shell input swipe 160 500 160 150 300; sleep 2; shot "05-$v"; done; go 0 "--es velikost grid" 1; crash "velikosti"
 go 1 "" 4; shot 06-alba; has 06-alba "Album z telefonu"
@@ -82,13 +82,16 @@ adb shell cmd statusbar expand-notifications; sleep 3; shot 13-oznameni; adb she
 # widget: spuštění bez otevření aplikace, i když vůbec neběží; pak auto
 front() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -q "$PKG" && fail "$1 otevřel aplikaci" ""; true; }
 hraj() { adb shell am start-foreground-service -n $PKG/.PlaybackService -a cz.marek.audioforge.HRAJ --es co "$1" >/dev/null; }
-adb shell am start -n $PKG/.MainActivity --ez widget true --es auto AA:BB >/dev/null; sleep 6; shot 20-widget; has 20-widget "Daily Mix"; has 20-widget "Rádio"; crash "vzhled widgetu"
+adb shell am start -n $PKG/.MainActivity --ez widget true --es auto AA:BB >/dev/null; sleep 6; shot 20-widget; has 20-widget "Daily Mix"; has 20-widget "Proud"; crash "vzhled widgetu"
 adb shell input keyevent 4; sleep 1; adb shell input keyevent 3; sleep 1; adb shell am force-stop $PKG; sleep 2
+hraj flow; sleep 12; plays "widget Proud"; crash "widget Proud"
 hraj mix; sleep 12; plays "widget Daily Mix"; crash "widget Daily Mix"; front "Widget"
 hraj radio; sleep 12; plays "widget rádio"; crash "widget rádio"
 adb shell am force-stop $PKG; sleep 2; adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 7; adb shell input keyevent 3; sleep 2
 adb shell am broadcast -n $PKG/.CarReceiver -a cz.marek.audioforge.ZKOUSKA --es adresa CC:DD >/dev/null; sleep 6
 adb shell dumpsys media_session | grep -A30 "$PKG" | grep -m1 'state=' | grep -qE 'PLAYING|state=3' && fail "Hodinky spustily hudbu" ""
+# skutečné zprávy od Bluetooth mají výjimku pro spuštění na pozadí, tady ji zastoupí dočasné povolení
+adb shell cmd deviceidle tempwhitelist -d 30000 $PKG >/dev/null
 adb shell am broadcast -n $PKG/.CarReceiver -a cz.marek.audioforge.ZKOUSKA --es adresa AA:BB | tail -1; sleep 12; plays "auto"; crash "auto"; front "Auto"
 # stažení a poslech, když server neběží
 go 1 "--es hledat 'deska 5'" 4; ui 14; tap "Umělec 5 · 2015" 14; sleep 3; ui 14; tap "Stáhnout do telefonu" 14; sleep 20; shot 14-stazene; has 14-stazene "Stažené"
@@ -107,7 +110,7 @@ Q
 )
 [ -n "$X" ] && adb shell input tap $X || fail "Rádia: žádná stanice" ""; sleep 14; plays "rádio"; adb shell am start -n $PKG/.MainActivity --ez player true >/dev/null; sleep 3; shot 17-radio
 go 0 "" 2; ui 18; tap "Nastavení" 18; sleep 3; shot 18-nastaveni; crash "nastavení"; has 18-nastaveni "Hlavně cloud"
-adb shell input swipe 160 500 160 100 400; sleep 1; adb shell input swipe 160 500 160 100 400; sleep 2; shot 18-auto; has 18-auto "Auto"
+adb shell input swipe 160 500 160 100 400; sleep 1; adb shell input swipe 160 500 160 100 400; sleep 2; shot 18-auto; has 18-auto "Přidat 4×1"
 # po zavření si pamatuje frontu a knihovnu
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity; sleep 8; crash "nové spuštění"; shot 19-znovu; has 19-znovu "Daily Mix"
 exit $FAILED

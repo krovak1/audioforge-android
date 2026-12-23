@@ -121,6 +121,11 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         withContext(Dispatchers.Default) { Home.randomPlaylist(pool(all), s, playlist?.key) }?.let { playlist = it }
     }
 
+    fun toggleFlow() {
+        if (Engine.flow && Engine.current != null) return Engine.toggle()
+        viewModelScope.launch { if (!Quick.flow()) Engine.message = "Proud potřebuje hudbu s vyplněným ID3 tagem" }
+    }
+
     fun reroll() { seed = Random.nextLong(); build() }
 
     // --- texty ---

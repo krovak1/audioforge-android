@@ -31,7 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Widget 4×1: přehrávač a Daily Mix. */
+/** Widget 4×1: přehrávač a Proud. */
 open class SmallWidget : AppWidgetProvider() {
     override fun onUpdate(c: Context, m: AppWidgetManager, ids: IntArray) = later { Widgets.draw(ids) }
     override fun onAppWidgetOptionsChanged(c: Context, m: AppWidgetManager, id: Int, o: Bundle?) = later { Widgets.draw(intArrayOf(id)) }
@@ -148,6 +148,7 @@ object Widgets {
     }
 
     private suspend fun cover(x: Tile): Bitmap {
+        if (x.kind == "flow") return withContext(Dispatchers.Default) { round(FlowArt.bitmap, 176, true) }
         val l = x.covers.map { picture(it) ?: letters(it.album.ifEmpty { it.title }, it.coverKey) }
         return withContext(Dispatchers.Default) {
             if (l.size < 4) round(l.first(), 176, true) else {

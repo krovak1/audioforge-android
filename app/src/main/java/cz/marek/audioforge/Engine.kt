@@ -57,6 +57,9 @@ object Engine {
     var onAir by mutableStateOf<Pair<String, String>?>(null); private set
     var message by mutableStateOf<String?>(null)
     var sleepAt by mutableStateOf(0L); private set
+    /** Hraje Proud: fronta se sama prodlužuje a přeskakování ovlivňuje další výběr. */
+    var flow by mutableStateOf(false); private set
+    private var filling: Job? = null
     private var counted: String? = null
     private var errors = 0
     private var sleep: Job? = null
@@ -95,6 +98,13 @@ object Engine {
                 onAir = null
                 art()
                 save()
+                fill()
+            }
+
+            override fun onPositionDiscontinuity(a: Player.PositionInfo, b: Player.PositionInfo, reason: Int) {
+                if (!flow || reason != Player.DISCONTINUITY_REASON_SEEK || b.mediaItemIndex != a.mediaItemIndex + 1) return
+                val t = a.mediaItem?.let { track(it) } ?: return
+                if (t.duration > 0 && a.positionMs < t.duration * .4) Quick.skipped(t, 1.0)
             }
 
             override fun onMetadata(m: Metadata) {
@@ -140,6 +150,7 @@ object Engine {
         // započítá se jako na Last.fm: polovina skladby nebo čtyři minuty
         if (p.isPlaying && t != null && !t.live && counted != t.id && duration > 30_000 && position > minOf(duration / 2, 240_000)) {
             counted = t.id
+            if (flow) Quick.skipped(t, -.5)
             App.scope.launch(Dispatchers.IO) { App.db.played(t.id); Library.load() }
         }
         if (p.isPlaying && position / 1000 % 15 == 0L) save()
@@ -201,9 +212,32 @@ object Engine {
         swap(if (a == null) meta(t) else meta(t.copy(title = a.second, artist = a.first, album = t.title)))
     }
 
+    private fun flowing(x: Boolean) { flow = x; prefs.put("proud", x) }
+
+    /** Když ve frontě Proudu dochází skladby, přidají se další a dávno zahrané se zahodí. */
+    private fun fill() {
+        val p = player
+        if (!flow || filling?.isActive == true || p.mediaItemCount - p.currentMediaItemIndex > 6) return
+        filling = main.launch {
+            val more = Quick.stream(queue, 15)
+            if (!flow || more.isEmpty()) return@launch
+            p.addMediaItems(more.map(::item))
+            if (p.currentMediaItemIndex > 60) p.removeMediaItems(0, p.currentMediaItemIndex - 40)
+        }
+    }
+
+    fun playFlow(l: List<Track>) {
+        play(l)
+        if (l.isEmpty()) return
+        player.shuffleModeEnabled = false
+        player.repeatMode = Player.REPEAT_MODE_OFF
+        flowing(true)
+    }
+
     // --- ovládání ---
     fun play(l: List<Track>, start: Int = 0, mix: Boolean = false) {
         if (l.isEmpty()) return
+        flowing(false)
         val q = (if (mix) l.shuffled() else l).take(3000)
         val p = player
         if (mix) p.shuffleModeEnabled = false
@@ -241,7 +275,7 @@ object Engine {
     fun jump(i: Int) { player.seekTo(i, 0); if (player.playbackState == Player.STATE_IDLE) player.prepare(); player.play() }
     fun remove(i: Int) = player.removeMediaItem(i)
     fun move(a: Int, b: Int) { if (b in 0 until player.mediaItemCount) player.moveMediaItem(a, b) }
-    fun clear() { player.stop(); player.clearMediaItems(); save() }
+    fun clear() { flowing(false); player.stop(); player.clearMediaItems(); save() }
     fun toggleShuffle() { player.shuffleModeEnabled = !player.shuffleModeEnabled; save() }
     fun cycleRepeat() {
         player.repeatMode = when (player.repeatMode) {
@@ -303,7 +337,7 @@ object Engine {
         val s = saved()         // dřív než nastavení míchání, to stav znovu uloží
         p.shuffleModeEnabled = prefs.bool("shuffle", false)
         p.repeatMode = prefs.int("repeat", Player.REPEAT_MODE_OFF)
-        if (s != null) p.setMediaItems(s.items, s.index, s.pos)
+        if (s != null) { flow = prefs.bool("proud", false); p.setMediaItems(s.items, s.index, s.pos) }
     }
 }
 

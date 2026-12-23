@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AudioForge</string>
-    <string name="widget_maly">Přehrávač a Daily Mix na jedno klepnutí</string>
-    <string name="widget_velky">Přehrávač, Daily Mix, náhodné album, naposledy hrané a rádio</string>
+    <string name="widget_maly">Přehrávač a Proud na jedno klepnutí</string>
+    <string name="widget_velky">Přehrávač, Proud, Daily Mix, náhodné album a rádio</string>
     <string name="widget_maly_nazev">AudioForge 4×1</string>
     <string name="widget_velky_nazev">AudioForge 4×2</string>
 </resources>

@@ -309,6 +309,7 @@ fun HomeTab(vm: AppVM) {
     var edit by remember { mutableStateOf(false) }
     if (Library.all.isEmpty() && Library.saved.isEmpty()) return Welcome(vm)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item(key = "proud") { Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp)) { FlowCard(vm) } }
         item(key = "nahodne") {
             val a = vm.album
             val p = vm.playlist
@@ -328,6 +329,27 @@ fun HomeTab(vm: AppVM) {
         }
     }
     if (edit) HomeEdit(vm) { edit = false }
+}
+
+/** Karta Proudu: jedno klepnutí a hraje hudba podle vás, která nekončí. */
+@Composable
+fun FlowCard(vm: AppVM) {
+    val on = Engine.flow && Engine.wants
+    var t by remember { mutableStateOf(0f) }
+    // vlny plynou, jen když Proud hraje
+    LaunchedEffect(on) { var last = 0L; while (on) withFrameMillis { n -> if (n - last >= 40) { if (last > 0) t += (n - last).coerceAtMost(100) / 900f; last = n } } }
+    Box(Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(16.dp)).clickable { vm.toggleFlow() }
+        .drawBehind { drawIntoCanvas { FlowArt.draw(it.nativeCanvas, size.width, size.height, t) }; drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .5f), Color.Black.copy(alpha = .12f)))) }) {
+        Row(Modifier.fillMaxSize().padding(start = 16.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Proud", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 23.sp)
+                Text("Hudba podle vás, která nekončí", color = Color.White.copy(alpha = .9f), fontSize = 13.sp)
+            }
+            Box(Modifier.size(50.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                Icon(if (on) Icons.Default.Pause else Icons.Default.PlayArrow, if (on) "Pozastavit Proud" else "Pustit Proud", tint = Color(0xFF155E75), modifier = Modifier.size(30.dp))
+            }
+        }
+    }
 }
 
 @Composable

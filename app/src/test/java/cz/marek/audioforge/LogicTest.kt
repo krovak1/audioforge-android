@@ -83,6 +83,24 @@ class LogicTest {
         yes(Home.randomPlaylist(emptyList(), emptyList(), null) == null)
     }
 
+    @Test fun proud() {
+        val now = 100 * 86_400_000L
+        val l = (0 until 60).flatMap { a -> (0 until 12).map { i -> Track("p$a/$i", title = "S$a-$i", artist = "A$a", album = "D$a-${i / 6}", duration = 200_000, genre = if (a < 30) "Rock" else "Pop",
+            plays = if (a < 6 && i < 8) 6 else 0, last = if (a < 6 && i < 8) now - 20 * 86_400_000L else 0) } }
+        val q = Home.stream(l, emptyList(), emptyMap(), 40, Random(3), now)
+        eq(q.size, 40); eq(q.toSet().size, 40)
+        yes(q.windowed(4).all { w -> w.map { it.artist }.toSet().size == 4 }, "interpret se vrací až po čase")
+        val fav = q.count { it.artist.drop(1).toInt() < 6 }
+        yes(fav >= 10, "oblíbení $fav"); yes(q.count { it.plays == 0 } >= 10, "i neznámé")
+        val more = Home.stream(l, q, emptyMap(), 40, Random(4), now)
+        yes((q + more).toSet().size == 80 && more[0].artist != q.last().artist, "pokračování se neopakuje")
+        val less = (1..10).sumOf { r -> Home.stream(l, emptyList(), mapOf("a0" to 6.0), 40, Random(r), now).count { it.artist == "A0" } }
+        val norm = (1..10).sumOf { r -> Home.stream(l, emptyList(), emptyMap(), 40, Random(r), now).count { it.artist == "A0" } }
+        yes(less * 2 < norm, "přeskakovaný ubývá $less < $norm")
+        eq(Home.stream(l.take(3), emptyList(), emptyMap(), 20, Random(1), now).size, 3)
+        yes(Home.stream(emptyList(), emptyList(), emptyMap(), 20, Random(1), now).isEmpty())
+    }
+
     @Test fun zdroj() {
         val phone = lib()
         val cloud = lib().map { it.copy(id = "dav://a/" + it.id, src = "a") }.filter { it.album.isNotEmpty() }

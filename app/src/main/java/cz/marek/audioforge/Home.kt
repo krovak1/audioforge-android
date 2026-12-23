@@ -168,6 +168,47 @@ object Home {
         return per.values.sumOf { min(it, PER_ARTIST) }
     }
 
+    /**
+     * Proud: hudba podle posluchače, která nekončí. Vychází z oblíbených interpretů a žánrů, nedávno hrané odloží,
+     * přeskakované ubere a každou čtvrtou skladbu vybere z těch, které ještě nehrály. [last] = konec fronty, [skips] = přeskočení podle interpreta.
+     */
+    fun stream(all: List<Track>, last: List<Track>, skips: Map<String, Double>, n: Int, rng: Random, now: Long): List<Track> {
+        val pool = songs(all)
+        val who = HashMap<String, Int>()
+        val style = HashMap<String, Int>()
+        for (t in pool) if (t.plays > 0) { who.merge(lead(t), min(t.plays, 30), Int::plus); style.merge(fold(t.genre), min(t.plays, 30), Int::plus) }
+        val used = last.mapTo(HashSet()) { it.id }
+        val songs = last.mapTo(HashSet()) { lead(it) + "|" + fold(it.title) }
+        val out = ArrayList(last.takeLast(6))
+        val skip = out.size
+        fun weight(t: Track): Double {
+            val a = lead(t)
+            val w = 1 + 1.6 * (who[a] ?: 0).toDouble().pow(.5) + (if (t.genre.isEmpty()) 0.0 else .5 * (style[fold(t.genre)] ?: 0).toDouble().pow(.5)) + .3 * min(t.plays, 20)
+            val age = now - t.last
+            val rest = when { t.last == 0L -> 1.0; age < DAY / 6 -> .01; age < DAY -> .15; age < 7 * DAY -> .5; else -> 1.2 }
+            return w * rest * .5.pow((skips[a] ?: 0.0).coerceAtMost(6.0))
+        }
+        val base = pool.filter { it.id !in used }.map { it to weight(it) }
+        repeat(n) { i ->
+            val near = out.takeLast(4).mapTo(HashSet()) { lead(it) }
+            val disc = out.takeLast(8).mapTo(HashSet()) { fold(it.album) }.apply { remove("") }
+            fun ok(t: Track) = t.id !in used && (lead(t) + "|" + fold(t.title)) !in songs
+            fun draw(f: (Track) -> Boolean): Track? {
+                var best: Track? = null
+                var top = -1.0
+                for ((t, w) in base) if (ok(t) && f(t)) { val x = rng.nextDouble().pow(1 / w); if (x > top) { top = x; best = t } }
+                return best
+            }
+            val fresh = (skip + i) % 4 == 3
+            val t = (if (fresh) draw { it.plays == 0 && lead(it) !in near && fold(it.album) !in disc } else null)
+                ?: draw { lead(it) !in near && fold(it.album) !in disc } ?: draw { lead(it) != out.lastOrNull()?.let(::lead) } ?: draw { true } ?: return@repeat
+            out += t
+            used += t.id
+            songs += lead(t) + "|" + fold(t.title)
+        }
+        return out.drop(skip)
+    }
+
     /** Náhodně, ale častěji to, co posluchač hraje. Od interpreta i z alba jen pár skladeb a ne za sebou. */
     fun pick(pool: List<Track>, n: Int, rng: Random, now: Long = 0, loose: Boolean = false): List<Track> {
         val order = pool.map { t ->

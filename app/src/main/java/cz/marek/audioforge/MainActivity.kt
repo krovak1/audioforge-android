@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
             val box = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF26334D.toInt()) }
             val d = resources.displayMetrics.density
             for ((big, h) in listOf(false to 74, true to 176)) box.addView(Widgets.views(big, t).apply(applicationContext, box),
-                LinearLayout.LayoutParams((300 * d).toInt(), (h * d).toInt()).apply { setMargins(10, 20, 10, 20) })
+                LinearLayout.LayoutParams((276 * d).toInt(), (h * d).toInt()).apply { setMargins(10, 20, 10, 20) })
             Dialog(this@MainActivity).apply { setContentView(box); show() }
         }
         if (BuildConfig.DEBUG) i?.getStringExtra("auto")?.let { Car.choose(it, true) }

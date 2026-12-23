@@ -35,17 +35,50 @@ object Quick {
         while (!Library.ready) delay(20)
     }
 
-    /** Co widget nabízí: Daily Mix, náhodné album, naposledy hrané a rádio. */
+    // --- Proud ---
+    private var skips: MutableMap<String, Double>? = null
+    private fun skips() = skips ?: HashMap<String, Double>().also { m ->
+        runCatching { JSONObject(prefs.str("proud_skip", "{}")).let { o -> o.keys().forEach { k -> m[k] = o.getDouble(k) } } }
+        skips = m
+    }
+
+    /** Přeskočený interpret bude v Proudu řidší, doposlouchaný se zase vrací. */
+    fun skipped(t: Track, by: Double) {
+        val k = Home.lead(t)
+        val m = skips()
+        val v = ((m[k] ?: 0.0) + by).coerceIn(0.0, 6.0)
+        if (v == (m[k] ?: 0.0)) return
+        if (v == 0.0) m.remove(k) else m[k] = v
+        prefs.put("proud_skip", JSONObject(m as Map<*, *>).toString())
+    }
+
+    suspend fun stream(last: List<Track>, n: Int): List<Track> {
+        ready()
+        val all = Library.all
+        val s = HashMap(skips())
+        return withContext(Dispatchers.Default) {
+            val use = Home.source(all, prefs.str("home_from", "prefer"), LocalDate.now().toString())
+            Home.stream(use, last, s, n, kotlin.random.Random.Default, System.currentTimeMillis())
+        }
+    }
+
+    /** Pustí Proud od začátku. */
+    suspend fun flow(): Boolean {
+        val l = stream(emptyList(), 25)
+        Engine.playFlow(l)
+        return l.isNotEmpty()
+    }
+
+    /** Co widget nabízí: Proud, Daily Mix, náhodné album a rádio. */
     suspend fun tiles(): List<Tile> {
         ready()
         val all = Library.all
         val by = Library.by
-        val now = Engine.current
         return withContext(Dispatchers.Default) {
             val today = LocalDate.now().toString()
             val use = Home.source(all, prefs.str("home_from", "prefer"), today)
             val als = Home.albums(use)
-            val out = ArrayList<Tile>()
+            val out = arrayListOf(Tile("flow", "flow", "Proud", "", emptyList()))
             daily(use, today).firstOrNull()?.let { m -> m.ids.mapNotNull { by[it] }.takeIf { it.isNotEmpty() } }?.let { out += Tile("mix", "mix", "Daily Mix", "", it, Home.mosaic(it)) }
             // jednou vybrané album na widgetu zůstane, dokud ho nepustíte nebo neskončí den
             val keep = prefs.str("w_album").split('\n')
@@ -54,9 +87,6 @@ object Quick {
                 if (keep.getOrNull(1) != a.key || keep[0] != today) prefs.put("w_album", "$today\n${a.key}")
                 out += Tile("album", a.key, "Náhodné album", a.sub, a.tracks)
             }
-            val heard = Home.albums(Home.tagFilter(all, 1)).map { it to it.tracks.maxOf { t -> t.last } }.filter { (x, l) -> l > 0 && x.tracks.none { it.id == now?.id } }.maxByOrNull { it.second }?.first
-            heard?.let { out += Tile("album", it.key, "Naposledy", it.sub, it.tracks) }
-            if (heard == null) Home.randomAlbum(als, a?.key)?.let { out += Tile("album", it.key, it.title, it.sub, it.tracks) }
             val s = radio()
             out += Tile("radio", "radio", "Rádio", s.title, listOf(s))
             out
@@ -73,12 +103,13 @@ object Quick {
         when (kind) {
             "resume", "next", "prev" -> {
                 Engine.restore()
-                if (Engine.player.mediaItemCount == 0) return play("mix")
+                if (Engine.player.mediaItemCount == 0) return play("flow")
                 if (kind == "next") Engine.next()
                 if (kind == "prev") Engine.prev()
                 if (!Engine.player.playWhenReady || !Engine.wants) Engine.start()
                 return true
             }
+            "flow" -> return flow() || play("album")
             "radio" -> { Engine.play(listOf(radio())); return true }
         }
         val l = withContext(Dispatchers.Default) {
