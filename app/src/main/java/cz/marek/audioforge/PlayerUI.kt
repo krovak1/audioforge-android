@@ -99,6 +99,7 @@ fun PlayerScreen(vm: AppVM) {
             }
         }
     }
+    if (vm.vizFull) VisualFull(vm)
     if (queue) QueueSheet(vm) { queue = false }
     if (sleep) AlertDialog(onDismissRequest = { sleep = false }, title = { Text("Časovač vypnutí") }, text = {
         Column {
@@ -112,15 +113,21 @@ fun PlayerScreen(vm: AppVM) {
 @Composable
 private fun Stage(vm: AppVM, t: Track) {
     if (vm.lyricsOpen) return LyricsPane(vm)
+    if (vm.vizOpen) return Visual(vm, Modifier.fillMaxSize().padding(vertical = 10.dp))
     BoxWithConstraints(Modifier.fillMaxSize().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
         val m = Modifier.size(minOf(maxWidth, maxHeight, 420.dp))
-        if (t.live) StationLogo(t.logo, t.title, m) else Cover(t, t.title, m, 20.dp)
+        Box(m.clickable(remember { MutableInteractionSource() }, null) { vm.pickVizOpen(true) }) {
+            if (t.live) StationLogo(t.logo, t.title, Modifier.fillMaxSize()) else Cover(t, t.title, Modifier.fillMaxSize(), 20.dp)
+            Box(Modifier.align(Alignment.BottomEnd).padding(10.dp).size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.GraphicEq, "Vizualizace", tint = Color.White, modifier = Modifier.size(22.dp))
+            }
+        }
     }
 }
 
 @Composable
 private fun Controls(vm: AppVM, t: Track) {
-    Lcd()
+    Lcd(vm)
     var drag by remember(t.id) { mutableStateOf<Float?>(null) }
     val d = Engine.duration
     if (!t.live) {
@@ -148,31 +155,24 @@ private fun Controls(vm: AppVM, t: Track) {
 
 /** Displej jako v AudioForge pro počítač: název, sedmisegmentový čas a spektrum s padajícími špičkami. */
 @Composable
-private fun Lcd() {
+private fun Lcd(vm: AppVM) {
     val p = Pal0
     val (title, artist, more) = nowText()
-    var frame by remember { mutableStateOf(0L) }
-    LaunchedEffect(Unit) {
-        var last = 0L
-        while (true) withFrameMillis { n -> if (n - last >= 32) { Spectrum.step(((n - last).coerceAtMost(200)) / 1000f, Engine.playing); last = n; frame = n } }
-    }
+    val st = remember { Spectrum.Bars(24) }
+    val frame = vizFrame { if (vm.lcdViz == "bars") st.step(it, Engine.playing) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.lcd).border(1.dp, Border, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 11.dp)) {
         Text(title, color = p.lcdFg, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE))
         Text(listOf(artist, more).filter { it.isNotEmpty() }.joinToString(" · "), color = p.lcdFg.copy(alpha = .72f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(Modifier.padding(top = 9.dp), verticalAlignment = Alignment.Bottom) {
             val s = Engine.position / 1000
             Canvas(Modifier.size(92.dp, 34.dp)) { clock(if (s >= 3600) "%d%02d".format((s / 3600) % 100, s / 60 % 60).padStart(4, '0') else "%02d%02d".format(s / 60, s % 60), p) }
-            Canvas(Modifier.weight(1f).height(38.dp).padding(start = 16.dp)) {
-                frame.let { }
-                val n = Spectrum.BARS
-                val w = size.width / n
-                val rows = 9
-                val h = size.height / rows
-                for (i in 0 until n) {
-                    val on = (Spectrum.level[i] * rows).toInt()
-                    for (r in 0 until on) drawRect(p.viz[(r * p.viz.size / rows).coerceAtMost(p.viz.size - 1)], Offset(i * w, size.height - (r + 1) * h + 1), Size(w * .74f, h - 2.2f))
-                    val y = size.height - Spectrum.peak[i] * size.height
-                    drawRect(p.peak, Offset(i * w, (y - 3f).coerceIn(0f, size.height - 3f)), Size(w * .74f, 2.6f))
+            // klepnutí přepíná spektrum, osciloskop a vypnuto jako na počítači
+            Canvas(Modifier.weight(1f).height(38.dp).padding(start = 16.dp).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Spektrum nebo osciloskop") { vm.nextLcd() }) {
+                frame.value
+                when (vm.lcdViz) {
+                    "bars" -> drawBars(p, st, size.height / 9)
+                    "wave" -> drawWave(p.lcdFg, Spectrum.wave(1400, Engine.playing), 1.6.dp.toPx())
+                    else -> {}
                 }
             }
         }

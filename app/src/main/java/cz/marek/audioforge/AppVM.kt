@@ -145,6 +145,16 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     private var lyricsKey: Triple<String, String, String>? = null
     private var lyricsJob: Job? = null
 
+    /** Vizualizace místo obalu, její druh, a co ukazuje malý displej. */
+    var vizOpen by mutableStateOf(prefs.bool("viz_open", false)); private set
+    var viz by mutableStateOf(prefs.str("viz", "bars").takeIf { k -> VIZ.any { it.first == k } } ?: "bars"); private set
+    var vizFull by mutableStateOf(false)
+    var lcdViz by mutableStateOf(prefs.str("lcd_viz", "bars")); private set
+
+    fun pickVizOpen(x: Boolean) { vizOpen = x; prefs.put("viz_open", x) }
+    fun nextViz() { viz = VIZ[(VIZ.indexOfFirst { it.first == viz } + 1) % VIZ.size].first; prefs.put("viz", viz) }
+    fun nextLcd() { lcdViz = when (lcdViz) { "bars" -> "wave"; "wave" -> "off"; else -> "bars" }; prefs.put("lcd_viz", lcdViz) }
+
     fun showLyrics(x: Boolean) { lyricsOpen = x; prefs.put("lyrics_open", x) }
 
     fun song(): Triple<Track, String, String>? {

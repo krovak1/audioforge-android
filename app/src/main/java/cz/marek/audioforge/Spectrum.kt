@@ -13,7 +13,6 @@ import kotlin.math.sqrt
 
 /** Spektrum přímo z přehrávaného zvuku. Nepotřebuje povolení k mikrofonu. */
 object Spectrum : TeeAudioProcessor.AudioBufferSink {
-    const val BARS = 24
     private const val N = 2048
     private val ring = FloatArray(1 shl 16)
     @Volatile private var w = 0L
@@ -23,9 +22,6 @@ object Spectrum : TeeAudioProcessor.AudioBufferSink {
     private val win = FloatArray(N) { (.5 - .5 * cos(2 * PI * it / (N - 1))).toFloat() }
     private val re = FloatArray(N)
     private val im = FloatArray(N)
-    val level = FloatArray(BARS)
-    val peak = FloatArray(BARS)
-    private val fall = FloatArray(BARS)
 
     override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
         rate = sampleRateHz
@@ -45,29 +41,57 @@ object Spectrum : TeeAudioProcessor.AudioBufferSink {
         w = i
     }
 
-    /** Volá obrazovka; zvuk ve vyrovnávací paměti má asi čtvrt sekundy náskok. */
-    fun step(dt: Float, playing: Boolean) {
-        val at = w - rate / 4 - N
-        val on = playing && at > 0
-        if (on) {
-            for (i in 0 until N) { re[i] = ring[((at + i) and 0xFFFF).toInt()] * win[i]; im[i] = 0f }
-            fft()
+    /** Místo ve zvuku, které je právě slyšet; vyrovnávací paměť má asi čtvrt sekundy náskok. */
+    private fun heard(n: Int) = w - rate / 4 - n
+
+    /** Kus zvukové vlny pro osciloskop, null je ticho. */
+    fun wave(n: Int, playing: Boolean): FloatArray? {
+        val at = heard(n)
+        return if (!playing || at <= 0) null else FloatArray(n) { ring[((at + it) and 0xFFFF).toInt()] }
+    }
+
+    /** Výška sloupců 0–1 od basů po výšky. */
+    fun bars(out: FloatArray, playing: Boolean) {
+        val at = heard(N)
+        if (!playing || at <= 0) { out.fill(0f); return }
+        for (i in 0 until N) { re[i] = ring[((at + i) and 0xFFFF).toInt()] * win[i]; im[i] = 0f }
+        fft()
+        val n = out.size
+        for (b in 0 until n) {
+            // hloubky mají jen pár vzorků spektra, mezi nimi se hodnota dopočítá
+            val f0 = 45 * (16000.0 / 45).pow(b / n.toDouble()) * N / rate
+            val f1 = 45 * (16000.0 / 45).pow((b + 1) / n.toDouble()) * N / rate
+            var m = 0f
+            if (f1 - f0 < 1) {
+                val k = f0.toInt().coerceIn(1, N / 2 - 2)
+                val t = (f0 - k).toFloat().coerceIn(0f, 1f)
+                m = mag(k) * (1 - t) + mag(k + 1) * t
+            } else for (k in f0.toInt().coerceIn(1, N / 2 - 1) until f1.toInt().coerceIn(2, N / 2)) m = max(m, mag(k))
+            val db = 20 * log10(m / (N / 4) + 1e-6f) + b * 21.6f / n
+            out[b] = ((db + 62) / 58).coerceIn(0f, 1f)
         }
-        for (b in 0 until BARS) {
-            var v = 0f
-            if (on) {
-                val lo = (45 * (16000.0 / 45).pow(b / BARS.toDouble()) * N / rate).toInt().coerceIn(1, N / 2 - 1)
-                val hi = (45 * (16000.0 / 45).pow((b + 1) / BARS.toDouble()) * N / rate).toInt().coerceIn(lo + 1, N / 2)
-                var m = 0f
-                for (k in lo until hi) m = max(m, re[k] * re[k] + im[k] * im[k])
-                val db = 20 * log10(sqrt(m) / (N / 4) + 1e-6f) + b * .9f
-                v = ((db + 62) / 58).coerceIn(0f, 1f)
+    }
+
+    private fun mag(k: Int) = sqrt(re[k] * re[k] + im[k] * im[k])
+
+    /** Sloupce s padajícími špičkami: rychlý náběh, plynulý pokles, špička padá s gravitací. */
+    class Bars(val n: Int) {
+        val level = FloatArray(n)
+        val peak = FloatArray(n)
+        private val fall = FloatArray(n)
+        private val now = FloatArray(n)
+
+        fun step(dt: Float, playing: Boolean) {
+            bars(now, playing)
+            for (b in 0 until n) {
+                level[b] = max(now[b], level[b] - dt * 2.4f)
+                fall[b] += dt * 1.5f
+                peak[b] = max(0f, peak[b] - fall[b] * dt)
+                if (level[b] >= peak[b]) { peak[b] = level[b]; fall[b] = -.35f }
             }
-            level[b] = max(v, level[b] - dt * 2.4f)
-            fall[b] += dt * 1.5f
-            peak[b] = max(0f, peak[b] - fall[b] * dt)
-            if (level[b] >= peak[b]) { peak[b] = level[b]; fall[b] = -.35f }
         }
+
+        val bass get() = level.take(n / 9).average().toFloat()
     }
 
     private fun fft() {

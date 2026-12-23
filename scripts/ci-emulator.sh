@@ -70,6 +70,10 @@ print(60, (int(m[1])+int(m[3]))//2) if m else print('')
 Q
 )
 adb shell input tap $P; sleep 3; shot 10-prehravac; has 10-prehravac "Časovač vypnutí"
+tap "Vizualizace" 10-prehravac; sleep 1; shot 10a-sloupce; has 10a-sloupce "Zobrazit obal"
+for v in zrcadlo osciloskop kruh vodopad tunel; do adb shell input tap 160 200; [ $v = vodopad ] && sleep 6 || sleep 1; shot "10-$v"; done; has 10-osciloskop "Osciloskop"; adb shell input tap 160 200; sleep 1; ui 10b
+adb shell input tap 240 437; sleep 1; shot 10-displej
+tap "Na celou obrazovku" 10b; sleep 3; shot 10-cela; has 10-cela "Zmenšit"; crash "vizualizace"; tap "Zmenšit" 10-cela; sleep 2; ui 10b; tap "Zobrazit obal" 10b; sleep 1
 tap "Text skladby" 10-prehravac; sleep 6; shot 11-text; has 11-text "Druhý řádek"
 tap "Fronta" 11-text; sleep 3; shot 12-fronta; adb shell input keyevent 4; sleep 1
 # na pozadí hraje dál a oznámení má obal i ikonu
