@@ -49,10 +49,10 @@ tap "Přehrát" 02-domu-telefon; sleep 6; crash "přehrání z telefonu"; plays 
 go() { adb shell "am start -n $PKG/.MainActivity --ei tab $1 $2" >/dev/null; sleep "${3:-3}"; }
 go 3 "--es dav 'http://10.0.2.2:8088/dav|marek|tajne heslo|/Hudba'" 30; crash "cloud"; shot 04-cloud; has 04-cloud "Přehrát složku"
 adb shell input keyevent 4; sleep 3; shot 04b; has 04b "V knihovně 52 skladeb"
-go 0 "" 5; shot 05-domu; has 05-domu "Daily Mix"
+go 0 "" 5; shot 05-domu; has 05-domu "Daily Mix"; has 05-domu "Umělec"
 adb shell input swipe 160 500 160 150 300; sleep 2; shot 05b-domu; adb shell input swipe 160 150 160 500 300
 for v in big small list compact; do go 0 "--es velikost $v" 2; adb shell input swipe 160 500 160 150 300; sleep 2; shot "05-$v"; done; go 0 "--es velikost grid" 1; crash "velikosti"
-go 1 "" 4; shot 06-alba; has 06-alba "Deska"
+go 1 "" 4; shot 06-alba; has 06-alba "Album z telefonu"
 adb shell input swipe 280 175 60 175 300; sleep 1; ui 06b; tap "Složky" 06b; sleep 3; shot 06-slozky; has 06-slozky "Telefon"
 tap "Zkušební cloud" 06-slozky; sleep 2; ui 06c; tap "Hudba" 06c last; sleep 2; shot 06-slozka; has 06-slozka "Bez značek"
 tap "Bez značek" 06-slozka; sleep 2; shot 06-slozka2; has 06-slozka2 "nahrávka"

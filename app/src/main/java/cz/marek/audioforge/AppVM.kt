@@ -71,6 +71,8 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     var playlist by mutableStateOf<Tile?>(null); private set
     private var seed = Random.nextLong()
     private var day = ""
+    private var picked = 0
+    private val GROWN = 1.5
     private var building: Job? = null
 
     private fun readLayout() = Home.complete(prefs.objects("home").map { Home.Sec(it.optString("id"), it.optBoolean("on")) }).ifEmpty { Home.defaults() }
@@ -87,14 +89,15 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     /** Daily Mixy na dnešek: přes den stejné, o půlnoci nové. */
     private fun daily(all: List<Track>, today: String): List<Home.Mix> {
         val o = runCatching { JSONObject(prefs.str("daily", "{}")) }.getOrDefault(JSONObject())
-        if (o.optString("day") == today) {
+        // když hudby mezitím hodně přibylo (připojený cloud, čtou se značky), vznikne výběr znovu z celku
+        if (o.optString("day") == today && all.size <= o.optInt("of") * GROWN) {
             val a = o.optJSONArray("mixes") ?: JSONArray()
             val m = (0 until a.length()).map { a.getJSONObject(it) }.map { x -> x.getJSONArray("ids").let { i -> Home.Mix(x.optString("name"), (0 until i.length()).map(i::getString)) } }
             val have = all.mapTo(HashSet()) { it.id }
             if (m.isNotEmpty() && m.all { x -> x.ids.count { it in have } >= x.ids.size * .7 }) return m
         }
         val m = Home.makeDaily(all, today, System.currentTimeMillis())
-        prefs.put("daily", JSONObject().put("day", today).put("mixes", JSONArray(m.map { JSONObject().put("name", it.name).put("ids", JSONArray(it.ids)) })).toString())
+        prefs.put("daily", JSONObject().put("day", today).put("of", all.size).put("mixes", JSONArray(m.map { JSONObject().put("name", it.name).put("ids", JSONArray(it.ids)) })).toString())
         return m
     }
 
@@ -103,7 +106,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         val saved = savedTiles()
         val off = Library.offline.filter { it.value.state == 1 }.keys
         val today = LocalDate.now().toString()
-        if (day.isNotEmpty() && day != today) { seed = Random.nextLong(); album = null; playlist = null }
+        if (day.isNotEmpty() && day != today) { seed = Random.nextLong(); album = null; playlist = null; picked = 0 }
         day = today
         val from = homeFrom
         building?.cancel()
@@ -112,8 +115,10 @@ class AppVM(app: Application) : AndroidViewModel(app) {
                 val use = Home.source(all, from, today)
                 val s = Home.shelves(use, saved, daily(use, today), off, layout, seed, System.currentTimeMillis(), heard(all))
                 val have = use.mapTo(HashSet()) { it.id }
-                val a = album?.takeIf { x -> x.tracks.any { it.id in have } } ?: Home.randomAlbum(Home.albums(use), null)
-                val p = playlist?.takeIf { x -> x.tracks.any { it.id in have } } ?: Home.randomPlaylist(use, saved, null)
+                val grown = use.size > picked * GROWN
+                if (grown) picked = use.size
+                val a = album?.takeIf { !grown }?.takeIf { x -> x.tracks.any { it.id in have } } ?: Home.randomAlbum(Home.albums(use), null)
+                val p = playlist?.takeIf { !grown }?.takeIf { x -> x.tracks.any { it.id in have } } ?: Home.randomPlaylist(use, saved, null)
                 Triple(s, a, p)
             }
             shelves = r.first; album = r.second; playlist = r.third

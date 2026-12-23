@@ -205,7 +205,7 @@ fun Root(vm: AppVM) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Box(Modifier.weight(1f)) {
                     MainPane(vm)
-                    vm.stack.lastOrNull()?.let { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Detail(vm, it) } }
+                    vm.stack.lastOrNull()?.let { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { key(it.uid) { Detail(vm, it) } } }
                 }
                 MiniPlayer(vm)
             }
@@ -512,7 +512,7 @@ fun Detail(vm: AppVM, start: Tile, top: Boolean = true) {
     val tracks = saved?.tracks ?: start.tracks.map { Library.by[it.id] ?: it }
     val title = saved?.name ?: start.title
     // složka: nahoře podsložky, pod nimi jen její vlastní skladby; tlačítka platí pro všechno uvnitř
-    val sub = if (start.kind == "folder") remember(tracks) { Home.folder(tracks, start.key, emptyMap()) } else null
+    val sub = if (start.kind == "folder") remember(start.key, tracks) { Home.folder(tracks, start.key, emptyMap()) } else null
     val rows = sub?.second ?: tracks
     var rename by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
