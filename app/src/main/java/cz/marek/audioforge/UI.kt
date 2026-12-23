@@ -233,7 +233,7 @@ fun MainPane(vm: AppVM) {
                 IconButton(onClick = { search = false; if (vm.query.isNotEmpty()) { vm.query = ""; if (vm.tab == 4) vm.loadRadio("") } }) { Icon(Icons.Default.Close, "Zavřít hledání", tint = Dim) }
             } else {
                 Image(painterResource(R.drawable.ic_fg), null, Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(accentBrush()).scale(1.35f))
-                Text("AudioForge", fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.weight(1f).padding(start = 10.dp))
+                Text("AudioForge", fontWeight = FontWeight.Bold, fontSize = if (LocalConfiguration.current.screenWidthDp < 360) 15.sp else 19.sp, maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.weight(1f).padding(start = 10.dp))
                 IconButton(onClick = { search = true }) { Icon(Icons.Default.Search, "Hledat", tint = Dim) }
                 Box {
                     IconButton(onClick = { viewMenu = true }) { Icon(viewIcon(vm.view), "Velikost", tint = Dim) }
@@ -250,8 +250,13 @@ fun MainPane(vm: AppVM) {
                 IconButton(onClick = { vm.settingsOpen = true }) { Icon(Icons.Default.Settings, "Nastavení", tint = Dim) }
             }
         }
-        ScrollableTabRow(vm.tab, containerColor = Color.Transparent, edgePadding = 6.dp) {
-            TABS.forEachIndexed { i, t -> Tab(vm.tab == i, { vm.query = ""; search = false; vm.tab = i }, text = { Text(t, maxLines = 1) }) }
+        // vlastní obsah záložky místo text = …: ten má široké okraje a pět záložek by se na telefon nevešlo
+        TabRow(vm.tab, containerColor = Color.Transparent) {
+            TABS.forEachIndexed { i, t ->
+                Tab(vm.tab == i, { vm.query = ""; search = false; if (vm.tab == i) vm.stack.clear(); vm.tab = i }, unselectedContentColor = Dim) {
+                    Text(t, maxLines = 1, softWrap = false, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 13.dp))
+                }
+            }
         }
         if (Library.scanning) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (Library.status.isNotEmpty()) Text(Library.status, fontSize = 11.sp, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp))
@@ -305,6 +310,7 @@ fun HomeTab(vm: AppVM) {
             }
         }
         items(shelves, key = { it.id }) { Shelf(vm, it) { edit = true } }
+        if (shelves.isEmpty()) item { Text("Pro zvolený zdroj tu zatím nic není. Změníte ho v Nastavení → Domů vybírá hudbu.", color = Dim, modifier = Modifier.padding(16.dp)) }
         item(key = "upravit") {
             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { OutlinedButton(onClick = { edit = true }) { Text("Upravit Domů") } }
         }
@@ -324,7 +330,7 @@ fun Hero(vm: AppVM, label: String, t: Tile, modifier: Modifier, other: () -> Uni
                 Button(onClick = { playTile(vm, t) }, contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.height(36.dp)) {
                     Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Text(" Přehrát", fontSize = 13.sp)
                 }
-                OutlinedButton(onClick = other, contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.height(36.dp)) { Text("Jiné", fontSize = 13.sp) }
+                FilledTonalIconButton(onClick = other, Modifier.size(36.dp)) { Icon(Icons.Default.Casino, "Jiné", Modifier.size(19.dp)) }
             }
         }
     }
@@ -336,9 +342,9 @@ fun Welcome(vm: AppVM) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.Center) {
         Text("Vítejte v AudioForge", fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text("Tady se objeví náhodná alba, Daily Mix a další výběry z vaší hudby. Odkud ji má AudioForge brát?", color = Dim, modifier = Modifier.padding(top = 10.dp, bottom = 18.dp))
-        if (!vm.allowed) Button(onClick = { ask.launch(permissions()) }) { Text("Hudba v telefonu") }
-        else Text("V telefonu jsem zatím žádnou hudbu nenašel.", color = Dim)
-        OutlinedButton(onClick = { vm.tab = 3 }, Modifier.padding(top = 8.dp)) { Text("pCloud, OneDrive nebo jiný cloud") }
+        Button(onClick = { vm.tab = 3 }) { Text("pCloud, OneDrive nebo jiný cloud") }
+        if (!vm.allowed) OutlinedButton(onClick = { ask.launch(permissions()) }, Modifier.padding(top = 8.dp)) { Text("Hudba v telefonu") }
+        else Text("V telefonu jsem zatím žádnou hudbu nenašel.", color = Dim, modifier = Modifier.padding(top = 8.dp))
         OutlinedButton(onClick = { vm.tab = 4 }, Modifier.padding(top = 8.dp)) { Text("Jen pustit rádio") }
     }
 }

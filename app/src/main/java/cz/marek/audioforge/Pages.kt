@@ -144,7 +144,7 @@ private fun CloudFolder(vm: AppVM, a: Account) {
 // ============================================================ rádia
 @Composable
 fun RadioTab(vm: AppVM) {
-    LaunchedEffect(Unit) { if (vm.stations.isEmpty()) vm.loadRadio() }
+    LaunchedEffect(Unit) { if (vm.stations.isEmpty() || vm.radioFor != vm.query) vm.loadRadio() }
     val l = if (vm.radioFav) vm.favs.filter { fold(vm.query) in fold(it.name) } else vm.stations
     LazyColumn(contentPadding = PaddingValues(6.dp, 4.dp, 6.dp, 24.dp)) {
         item {
@@ -211,6 +211,16 @@ fun SettingsScreen(vm: AppVM) {
                             leadingIcon = { Box(Modifier.size(16.dp).clip(CircleShape).background(Brush.linearGradient(listOf(p.accent, p.accent2)))) })
                     }
                 }
+                Sect("Domů vybírá hudbu")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Home.SOURCES.forEach { (k, n) -> FilterChip(vm.homeFrom == k, { vm.pickHomeFrom(k) }, { Text(n) }) }
+                }
+                Text(when (vm.homeFrom) {
+                    "cloud" -> "Jen ze složek, které jste z pCloudu, WebDAVu nebo OneDrivu přidali do knihovny."
+                    "local" -> "Jen z hudby uložené v telefonu."
+                    "all" -> "Cloud i telefon mají stejnou šanci."
+                    else -> "Z pCloudu, WebDAVu a OneDrivu, k tomu trochu hudby z telefonu."
+                }, fontSize = 12.sp, color = Dim)
                 Sect("Ekvalizér")
                 EqPanel()
                 Sect("Stahování a texty")

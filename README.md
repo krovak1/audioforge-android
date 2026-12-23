@@ -3,7 +3,7 @@
 Přehrávač hudby, cloudů a internetových rádií pro Android 8 a novější. Mobilní verze [AudioForge](https://github.com/krovak1/audioforge) pro Linux a Windows.
 
 - **Jedna knihovna** z telefonu, pCloudu, OneDrivu a jakéhokoli WebDAVu (Nextcloud, NAS). Cloud se jen čte.
-- **Domů:** náhodné album, náhodný playlist, šest Daily Mixů, naposledy hrané a další řady, pět velikostí dlaždic.
+- **Domů:** náhodné album, náhodný playlist, šest Daily Mixů, naposledy hrané a další řady, pět velikostí dlaždic. Vybírá hlavně z cloudu, zdroj jde změnit v nastavení.
 - **Offline:** album, playlist i celou složku jde stáhnout do telefonu.
 - **Rádia** celého světa, texty z LRCLIB, ekvalizér, spektrum, časovač vypnutí, šest motivů.
 - Oznámení, zamykací obrazovka, sluchátka a Bluetooth. Scrobblovat umí například Pano Scrobbler.

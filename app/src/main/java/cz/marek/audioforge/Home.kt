@@ -44,6 +44,29 @@ object Home {
         return ok + SECTIONS.filter { it.first !in have }.map { Sec(it.first, it.third) }
     }
 
+    val SOURCES = listOf("prefer" to "Hlavně cloud", "cloud" to "Jen cloud", "all" to "Všechno stejně", "local" to "Jen telefon")
+
+    /**
+     * Z čeho Domů vybírá. „Hlavně cloud“: celý cloud a k němu z telefonu nejvýš čtvrtina toho, každý den jiná alba.
+     * Dokud v cloudu nic není, bere se telefon.
+     */
+    fun source(all: List<Track>, mode: String, day: String): List<Track> {
+        val (cloud, phone) = all.partition { it.cloud }
+        return when (mode) {
+            "cloud" -> cloud
+            "local" -> phone
+            "all" -> all
+            else -> {
+                if (cloud.isEmpty()) return phone
+                val out = ArrayList(cloud)
+                val rng = Random(day.hashCode())
+                for (g in phone.groupBy { it.coverKey }.toSortedMap().values.shuffled(rng))
+                    if (out.size - cloud.size + g.size <= cloud.size / 4) out += g
+                out
+            }
+        }
+    }
+
     private val SPLIT = Regex("\\s*(?:,|;|/| & | feat\\.? | ft\\.? | featuring | vs\\.? | x )\\s*")
 
     /** Hlavní interpret: „A*Teens feat. Host“ je pořád A*Teens. */
@@ -188,7 +211,8 @@ object Home {
         return mix("random:$name", name, pick(l, MIX_LEN, rng, loose = variety(l) < MIN_MIX))
     }
 
-    fun shelves(all: List<Track>, saved: List<Tile>, daily: List<Mix>, offline: Set<String>, lay: List<Sec>, seed: Long, now: Long): List<Shelf> {
+    fun shelves(all: List<Track>, saved: List<Tile>, daily: List<Mix>, offline: Set<String>, lay: List<Sec>, seed: Long, now: Long,
+                /** Pro řady podle poslechu: tam rozhoduje, co hrálo, ne odkud. */ heard: List<Track> = all): List<Shelf> {
         val rng = Random(seed)
         val als by lazy { albums(all) }
         val gs by lazy { genres(songs(all)) }
@@ -203,14 +227,14 @@ object Home {
                         if (l.isEmpty()) null else mix("daily$i", "Daily Mix ${i + 1}", l, m.name)
                     }
                 }
-                "recent" -> als.filter { a -> a.tracks.any { it.last > 0 } }.sortedByDescending { a -> a.tracks.maxOf { it.last } }.take(20)
+                "recent" -> albums(heard).filter { a -> a.tracks.any { it.last > 0 } }.sortedByDescending { a -> a.tracks.maxOf { it.last } }.take(20)
                 "added" -> als.sortedWith(compareByDescending<Tile> { a -> a.tracks.maxOf { it.added } / DAY }
                     .thenByDescending { a -> a.tracks.maxOf { it.mtime } }).take(20)
                 "random" -> als.filter { it.tracks.size >= 4 }.ifEmpty { als }.sortedBy { it.key }.shuffled(rng).take(20)
                 "saved" -> saved
-                "offline" -> albums(all.filter { it.id in offline }).ifEmpty { all.filter { it.id in offline }.take(20).map(::song) }
-                "top" -> all.filter { it.plays > 0 }.sortedByDescending { it.plays }.take(20).map(::song)
-                "forgotten" -> all.filter { it.plays > 0 && now - it.last > 60 * DAY }.sortedByDescending { it.plays }.take(20).map(::song)
+                "offline" -> albums(heard.filter { it.id in offline }).ifEmpty { heard.filter { it.id in offline }.take(20).map(::song) }
+                "top" -> heard.filter { it.plays > 0 }.sortedByDescending { it.plays }.take(20).map(::song)
+                "forgotten" -> heard.filter { it.plays > 0 && now - it.last > 60 * DAY }.sortedByDescending { it.plays }.take(20).map(::song)
                 "decades" -> decades(songs(all)).filter { variety(it.value) >= MIN_MIX }
                     .map { (d, l) -> mix("d$d", decadeName(d), pick(l, MIX_LEN, rng)) }
                 else -> {

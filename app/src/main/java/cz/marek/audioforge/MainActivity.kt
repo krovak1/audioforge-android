@@ -40,7 +40,8 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.DEBUG) i?.getStringExtra("dav")?.split('|')?.let { (u, n, p, dir) ->
             vm.addDav("Zkušební cloud", u, n, p) { vm.accounts.firstOrNull()?.let { a -> vm.toggleRoot(a, dir) } }
         }
-        if (BuildConfig.DEBUG) i?.getIntExtra("tab", -1)?.takeIf { it >= 0 }?.let { vm.tab = it }
+        if (BuildConfig.DEBUG) i?.getIntExtra("tab", -1)?.takeIf { it >= 0 }?.let { vm.query = ""; vm.stack.clear(); vm.playerOpen = false; vm.settingsOpen = false; vm.tab = it }
+        if (BuildConfig.DEBUG) i?.getStringExtra("hledat")?.let { vm.query = it }
     }
 
     override fun onNewIntent(intent: Intent) {

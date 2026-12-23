@@ -48,6 +48,19 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     fun hasPermission() = ContextCompat.checkSelfPermission(App.ctx, PERMISSION) == PackageManager.PERMISSION_GRANTED
 
     // --- Domů ---
+    var homeFrom by mutableStateOf(prefs.str("home_from", "prefer")); private set
+    fun pickHomeFrom(k: String) {
+        homeFrom = k
+        prefs.put("home_from", k)
+        prefs.put("daily", "{}")
+        album = null
+        playlist = null
+        build()
+    }
+
+    private fun pool(l: List<Track>) = Home.source(l, homeFrom, day)
+    private fun heard(l: List<Track>) = when (homeFrom) { "cloud" -> l.filter { it.cloud }; "local" -> l.filter { !it.cloud }; else -> l }
+
     var layout by mutableStateOf(readLayout()); private set
     var shelves by mutableStateOf<List<Home.Shelf>?>(null); private set
     var album by mutableStateOf<Tile?>(null); private set
@@ -88,13 +101,15 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         val today = LocalDate.now().toString()
         if (day.isNotEmpty() && day != today) { seed = Random.nextLong(); album = null; playlist = null }
         day = today
+        val from = homeFrom
         building?.cancel()
         building = viewModelScope.launch {
             val r = withContext(Dispatchers.Default) {
-                val s = Home.shelves(all, saved, daily(all, today), off, layout, seed, System.currentTimeMillis())
-                val have = all.mapTo(HashSet()) { it.id }
-                val a = album?.takeIf { x -> x.tracks.any { it.id in have } } ?: Home.randomAlbum(Home.albums(all), null)
-                val p = playlist?.takeIf { x -> x.tracks.any { it.id in have } } ?: Home.randomPlaylist(all, saved, null)
+                val use = Home.source(all, from, today)
+                val s = Home.shelves(use, saved, daily(use, today), off, layout, seed, System.currentTimeMillis(), heard(all))
+                val have = use.mapTo(HashSet()) { it.id }
+                val a = album?.takeIf { x -> x.tracks.any { it.id in have } } ?: Home.randomAlbum(Home.albums(use), null)
+                val p = playlist?.takeIf { x -> x.tracks.any { it.id in have } } ?: Home.randomPlaylist(use, saved, null)
                 Triple(s, a, p)
             }
             shelves = r.first; album = r.second; playlist = r.third
@@ -103,13 +118,13 @@ class AppVM(app: Application) : AndroidViewModel(app) {
 
     fun otherAlbum() = viewModelScope.launch {
         val all = Library.all
-        withContext(Dispatchers.Default) { Home.randomAlbum(Home.albums(all), album?.key) }?.let { album = it }
+        withContext(Dispatchers.Default) { Home.randomAlbum(Home.albums(pool(all)), album?.key) }?.let { album = it }
     }
 
     fun otherPlaylist() = viewModelScope.launch {
         val all = Library.all
         val s = savedTiles()
-        withContext(Dispatchers.Default) { Home.randomPlaylist(all, s, playlist?.key) }?.let { playlist = it }
+        withContext(Dispatchers.Default) { Home.randomPlaylist(pool(all), s, playlist?.key) }?.let { playlist = it }
     }
 
     fun reroll() { seed = Random.nextLong(); build() }
@@ -267,7 +282,10 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     var radioMore by mutableStateOf(false); private set
     private var radioJob: Job? = null
 
+    var radioFor: String? = null; private set
+
     fun loadRadio(q: String = query, more: Boolean = false) {
+        radioFor = q
         radioJob?.cancel()
         prefs.put("radio_cc", radioCc)
         radioJob = viewModelScope.launch {

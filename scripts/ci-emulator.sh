@@ -46,35 +46,45 @@ adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity; sleep
 tap "Přehrát" 02-domu-telefon; sleep 6; crash "přehrání z telefonu"; plays "telefon"; shot 03-hraje
 
 # cloud: připojit, přidat do knihovny, přečíst značky
-adb shell "am start -n $PKG/.MainActivity --es dav 'http://10.0.2.2:8088/dav|marek|tajne heslo|/Hudba'"; sleep 30; crash "cloud"; shot 04-cloud; has 04-cloud "V knihovně"
-has 04-cloud "61 skladeb"
-tap "Domů" 04-cloud; sleep 5; shot 05-domu; has 05-domu "Daily Mix"
-tap "Knihovna" 05-domu; sleep 4; ui 06; tap "Skladby" 06; sleep 3; shot 06-skladby; has 06-skladby "Umělec"
-tap "Hledat" 06-skladby; sleep 1; adb shell input text "deska%s3"; sleep 3; adb shell input keyevent 111; sleep 1; shot 07-hledani; has 07-hledani "Deska 3"
-ui 08; tap "Skladba 1" 08; sleep 8; crash "přehrání z cloudu"; plays "cloud"
-ui 08; tap "Skladba 1" 08 last; sleep 3; shot 08-prehravac; has 08-prehravac "Pauza"
-ui 09; tap "Text skladby" 09; sleep 6; shot 09-text; has 09-text "Druhý řádek"
-tap "Fronta" 09-text; sleep 3; shot 10-fronta; adb shell input keyevent 4; sleep 1
-# na pozadí hraje dál
-adb shell input keyevent 3; sleep 12; plays "na pozadí"; crash "na pozadí"
-adb shell cmd statusbar expand-notifications; sleep 3; adb exec-out screencap -p > /dev/null; shot 11-oznameni; adb shell cmd statusbar collapse; sleep 1
-# FLAC z cloudu, offline
-adb shell am start -n $PKG/.MainActivity; sleep 2; adb shell input keyevent 4; sleep 1; ui 12; text 12 | grep -q "Domů" || { adb shell input keyevent 4; sleep 1; }
-adb shell am start -n $PKG/.MainActivity --ei tab 0 >/dev/null; sleep 2; shot 12-domu-hraje
-# rádia ze skutečného internetu
-adb shell am start -n $PKG/.MainActivity --ei tab 4 >/dev/null; sleep 9; shot 13-radia; crash "rádia"
-has 13-radia "Česko"
-X=$(python3 - <<'P'
+go() { adb shell "am start -n $PKG/.MainActivity --ei tab $1 $2" >/dev/null; sleep "${3:-3}"; }
+go 3 "--es dav 'http://10.0.2.2:8088/dav|marek|tajne heslo|/Hudba'" 30; crash "cloud"; shot 04-cloud; has 04-cloud "Odebrat z knihovny"
+adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 2; ui 04b; text 04b | grep -q "V knihovně" || { adb shell input keyevent 4; sleep 2; ui 04b; }; has 04b "V knihovně 49 skladeb"
+go 0 "" 5; shot 05-domu; has 05-domu "Daily Mix"
+adb shell input swipe 160 500 160 150 300; sleep 2; shot 05b-domu; adb shell input swipe 160 150 160 500 300
+go 1 "" 4; shot 06-alba; has 06-alba "Deska"
+adb shell "am start -n $PKG/.MainActivity --ei tab 1 --es hledat 'deska 3'" >/dev/null; sleep 4; shot 07-hledani; tap "Umělec 3 · 2013" 07-hledani; sleep 4; shot 08-album; has 08-album "4 skladby"
+tap "Přehrát" 08-album; sleep 9; crash "přehrání z cloudu"; plays "cloud"; ui 09; has 09 "Pauza"
+adb shell dumpsys media_session | grep -A40 "$PKG" | grep -m1 -i "description=" | tee /tmp/popis; grep -q "Umělec 3" /tmp/popis || fail "Scrobbler nedostane údaje" "$(cat /tmp/popis)"
+P=$(python3 - <<'Q'
 import re, xml.etree.ElementTree as E
-n=[x for x in E.parse('shots/13-radia.xml').getroot().iter('node') if 'kb/s' in (x.get('text') or '')]
+n=[x for x in E.parse('shots/09.xml').getroot().iter('node') if x.get('content-desc')=='Pauza']
+m=re.findall(r'\d+', n[-1].get('bounds')) if n else []
+print(60, (int(m[1])+int(m[3]))//2) if m else print('')
+Q
+)
+adb shell input tap $P; sleep 3; shot 10-prehravac; has 10-prehravac "Časovač vypnutí"
+tap "Text skladby" 10-prehravac; sleep 6; shot 11-text; has 11-text "Druhý řádek"
+tap "Fronta" 11-text; sleep 3; shot 12-fronta; adb shell input keyevent 4; sleep 1
+# na pozadí hraje dál a oznámení má obal i ikonu
+adb shell input keyevent 3; sleep 12; plays "na pozadí"; crash "na pozadí"
+adb shell cmd statusbar expand-notifications; sleep 3; shot 13-oznameni; adb shell cmd statusbar collapse; sleep 1
+# stažení a poslech, když server neběží
+go 1 "--es hledat 'deska 5'" 4; ui 14; tap "Umělec 5 · 2015" 14; sleep 3; ui 14; tap "Stáhnout do telefonu" 14; sleep 20; shot 14-stazene; has 14-stazene "Stažené"
+pkill -f wsgidav; sleep 1; adb shell am force-stop $PKG; go 1 "--es hledat 'deska 5'" 9; ui 14b; tap "Umělec 5 · 2015" 14b; sleep 3; ui 14b; tap "Přehrát" 14b; sleep 6; plays "offline"; crash "offline"
+adb shell dumpsys media_session | grep -A40 "$PKG" | grep -m1 -i "description=" | grep -q "Umělec 5" || fail "Offline hraje něco jiného" ""
+# a skladba, která stažená není: srozumitelná chyba, ne pád
+go 1 "--es hledat 'deska 7'" 4; ui 14c; tap "Umělec 7 · 2017" 14c; sleep 3; ui 14c; tap "Přehrát" 14c; sleep 5; shot 15-bez-serveru; crash "bez serveru"
+# rádia ze skutečného internetu
+go 4 "" 9; shot 16-radia; crash "rádia"; has 16-radia "Česko"
+X=$(python3 - <<'Q'
+import re, xml.etree.ElementTree as E
+n=[x for x in E.parse('shots/16-radia.xml').getroot().iter('node') if 'kb/s' in (x.get('text') or '')]
 m=re.findall(r'\d+', n[0].get('bounds')) if n else []
 print((int(m[0])+int(m[2]))//2, (int(m[1])+int(m[3]))//2) if m else print('')
-P
+Q
 )
-[ -n "$X" ] && adb shell input tap $X; sleep 12; plays "rádio"; shot 14-radio
-adb shell am start -n $PKG/.MainActivity --ei tab 0 >/dev/null; sleep 2; ui 15; tap "Nastavení" 15; sleep 3; shot 15-nastaveni; crash "nastavení"
-adb shell input keyevent 4
+[ -n "$X" ] && adb shell input tap $X || fail "Rádia: žádná stanice" ""; sleep 14; plays "rádio"; adb shell am start -n $PKG/.MainActivity --ez player true >/dev/null; sleep 3; shot 17-radio
+go 0 "" 2; ui 18; tap "Nastavení" 18; sleep 3; shot 18-nastaveni; crash "nastavení"; has 18-nastaveni "Hlavně cloud"
 # po zavření si pamatuje frontu a knihovnu
-adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity; sleep 8; crash "nové spuštění"; shot 16-znovu; has 16-znovu "Daily Mix"
-echo "Pokusy bez hesla na serveru: $(grep -c ' 401 ' /tmp/dav.log)"
+adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity; sleep 8; crash "nové spuštění"; shot 19-znovu; has 19-znovu "Daily Mix"
 exit $FAILED

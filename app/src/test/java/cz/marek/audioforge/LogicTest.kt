@@ -83,6 +83,18 @@ class LogicTest {
         yes(Home.randomPlaylist(emptyList(), emptyList(), null) == null)
     }
 
+    @Test fun zdroj() {
+        val phone = lib()
+        val cloud = lib().map { it.copy(id = "dav://a/" + it.id, src = "a") }.filter { it.album.isNotEmpty() }
+        val mix = Home.source(phone + cloud, "prefer", "x")
+        eq(mix.count { it.cloud }, cloud.size)
+        yes(mix.count { !it.cloud } in 1..cloud.size / 4, "z telefonu ${mix.count { !it.cloud }}")
+        yes(Home.source(phone + cloud, "prefer", "y").toSet() != mix.toSet(), "další den jiná alba")
+        eq(Home.source(phone, "prefer", "x").size, phone.size)          // bez cloudu se bere telefon
+        yes(Home.source(phone + cloud, "cloud", "x").all { it.cloud }); yes(Home.source(phone + cloud, "local", "x").none { it.cloud })
+        eq(Home.source(phone + cloud, "all", "x").size, phone.size + cloud.size)
+    }
+
     // --- ID3 ---
     private class Mem(val d: ByteArray, var got: Long = 0) : Bytes {
         override val size get() = d.size.toLong()
