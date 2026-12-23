@@ -29,9 +29,10 @@ plays() { # zvuk opravdu běží: poloha se posouvá
   ui "_t"; local a b; a=$(text _t | grep -oE '[0-9]+:[0-9]{2}' | head -1); sleep 5; ui "_t"; b=$(text _t | grep -oE '[0-9]+:[0-9]{2}' | head -1)
   local s; s=$(adb shell dumpsys media_session | grep -A30 "$PKG" | grep -m1 'state=')
   echo "HRAJE $1: $a → $b | $s"
-  echo "$s" | grep -qE 'state=(PLAYING|3|PLAYING\(3\))' || { fail "Nehraje: $1" "$s"; echo "ZAZNAM $1"; adb logcat -d | grep -E "$PKG|MediaSession|ExoPlayer|AudioFocus|ActivityManager| $(adb shell pidof $PKG | tr -d '\r') " | tail -70 | cut -c1-260; }
+  echo "$s" | grep -qE 'state=(PLAYING|3|PLAYING\(3\))' || { fail "Nehraje: $1" "$s"; echo "ZAZNAM $1"; grep -E "$PKG|AudioForge|MediaSession|ExoPlayer|AudioFocus|ActivityManager| $(adb shell pidof $PKG | tr -d '\r') " shots/zaznam.txt | tail -90 | cut -c1-240; }
 }
 
+adb logcat -G 8M; adb logcat > shots/zaznam.txt 2>/dev/null &
 adb install -r debug.apk || { fail "Instalace" ""; exit 1; }
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity; sleep 9; crash "první spuštění"; shot 01-vitejte; has 01-vitejte "Vítejte v AudioForge"
@@ -70,12 +71,13 @@ print(60, (int(m[1])+int(m[3]))//2) if m else print('')
 Q
 )
 adb shell input tap $P; sleep 3; shot 10-prehravac; has 10-prehravac "Časovač vypnutí"
+tap "Text skladby" 10-prehravac; sleep 6; shot 11-text; has 11-text "Druhý řádek"
+tap "Fronta" 11-text; sleep 3; shot 12-fronta; adb shell input keyevent 4; sleep 1
+ui 12b; tap "Text skladby" 12b; sleep 2
 tap "Vizualizace" 10-prehravac; sleep 1; shot 10a-sloupce; has 10a-sloupce "Zobrazit obal"
 for v in zrcadlo osciloskop kruh vodopad tunel; do adb shell input tap 160 200; [ $v = vodopad ] && sleep 6 || sleep .3; shot "10-$v"; done; adb shell input tap 160 200; sleep 1; ui 10b
 adb shell input tap 240 437; sleep 1; shot 10-displej
 tap "Na celou obrazovku" 10b; sleep 3; shot 10-cela; has 10-cela "Zmenšit"; crash "vizualizace"; tap "Zmenšit" 10-cela; sleep 2; ui 10b; tap "Zobrazit obal" 10b; sleep 1
-tap "Text skladby" 10-prehravac; sleep 6; shot 11-text; has 11-text "Druhý řádek"
-tap "Fronta" 11-text; sleep 3; shot 12-fronta; adb shell input keyevent 4; sleep 1
 # na pozadí hraje dál a oznámení má obal i ikonu
 adb shell input keyevent 3; sleep 12; plays "na pozadí"; crash "na pozadí"
 adb shell cmd statusbar expand-notifications; sleep 3; shot 13-oznameni; adb shell cmd statusbar collapse; sleep 1

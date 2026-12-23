@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.media3.common.MediaItem
@@ -57,6 +58,7 @@ class PlaybackService : MediaSessionService() {
         main.launch {
             delay(intent.getLongExtra("pockat", 0))         // autorádio chvíli přepíná zvuk
             val ok = runCatching { Quick.play(intent.getStringExtra("co") ?: "resume") }.getOrDefault(false)
+            Log.i("AudioForge", "Rychlé spuštění ${intent.getStringExtra("co")}: $ok, stav ${Engine.player.playbackState}")
             if (ok) delay(20_000)
             if (!Engine.wants) {
                 ServiceCompat.stopForeground(this@PlaybackService, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -71,7 +73,9 @@ class PlaybackService : MediaSessionService() {
         val nm = getSystemService(NotificationManager::class.java)
         val ch = DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID
         if (nm.getNotificationChannel(ch) == null) nm.createNotificationChannel(NotificationChannel(ch, "Přehrávání", NotificationManager.IMPORTANCE_LOW))
-        val n = NotificationCompat.Builder(this, ch).setSmallIcon(R.drawable.ic_oznameni).setContentTitle("AudioForge").setContentText("Spouští se hudba…").setSilent(true).build()
+        // hraje-li už něco, zůstane oznámení přehrávače; jeho výměnu by systém bral jako zavření a hudbu zastavil
+        val now = nm.activeNotifications.firstOrNull { it.id == DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID }?.notification
+        val n = now ?: NotificationCompat.Builder(this, ch).setSmallIcon(R.drawable.ic_oznameni).setContentTitle("AudioForge").setContentText("Spouští se hudba…").setSilent(true).build()
         ServiceCompat.startForeground(this, DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
     }
 
