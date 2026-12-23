@@ -38,7 +38,7 @@ object Library {
         val m = l.associateBy { it.id }
         val s = App.db.lists(m)
         val o = App.db.offline().associateBy { it.id }
-        App.ui { all = l; by = m; saved = s; offline = o; ready = true }
+        App.ui { all = l; by = m; saved = s; offline = o; ready = true; Widgets.changed() }
     }
 
     fun reload() { App.scope.launch(Dispatchers.IO) { load() } }

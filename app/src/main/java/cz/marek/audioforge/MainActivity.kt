@@ -1,9 +1,11 @@
 package cz.marek.audioforge
 
+import android.app.Dialog
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.widget.LinearLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -13,6 +15,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val vm: AppVM by viewModels()
@@ -41,6 +44,15 @@ class MainActivity : ComponentActivity() {
             vm.addDav("Zkušební cloud", u, n, p) { vm.accounts.firstOrNull()?.let { a -> vm.toggleRoot(a, dir) } }
         }
         if (BuildConfig.DEBUG) i?.getIntExtra("tab", -1)?.takeIf { it >= 0 }?.let { vm.query = ""; vm.stack.clear(); vm.playerOpen = false; vm.settingsOpen = false; vm.tab = it }
+        if (BuildConfig.DEBUG && i?.getBooleanExtra("widget", false) == true) Widgets.main.launch {
+            val t = Quick.tiles()
+            val box = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF26334D.toInt()) }
+            val d = resources.displayMetrics.density
+            for ((big, h) in listOf(false to 74, true to 176)) box.addView(Widgets.views(big, t).apply(applicationContext, box),
+                LinearLayout.LayoutParams((300 * d).toInt(), (h * d).toInt()).apply { setMargins(10, 20, 10, 20) })
+            Dialog(this@MainActivity).apply { setContentView(box); show() }
+        }
+        if (BuildConfig.DEBUG) i?.getStringExtra("auto")?.let { Car.choose(it, true) }
         if (BuildConfig.DEBUG) i?.getStringExtra("velikost")?.let { vm.pickView(it) }
         if (BuildConfig.DEBUG) i?.getStringExtra("hledat")?.let { vm.query = it }
     }

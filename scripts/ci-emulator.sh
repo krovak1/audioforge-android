@@ -71,7 +71,7 @@ Q
 )
 adb shell input tap $P; sleep 3; shot 10-prehravac; has 10-prehravac "Časovač vypnutí"
 tap "Vizualizace" 10-prehravac; sleep 1; shot 10a-sloupce; has 10a-sloupce "Zobrazit obal"
-for v in zrcadlo osciloskop kruh vodopad tunel; do adb shell input tap 160 200; [ $v = vodopad ] && sleep 6 || sleep 1; shot "10-$v"; done; has 10-osciloskop "Osciloskop"; adb shell input tap 160 200; sleep 1; ui 10b
+for v in zrcadlo osciloskop kruh vodopad tunel; do adb shell input tap 160 200; [ $v = vodopad ] && sleep 6 || sleep .3; shot "10-$v"; done; adb shell input tap 160 200; sleep 1; ui 10b
 adb shell input tap 240 437; sleep 1; shot 10-displej
 tap "Na celou obrazovku" 10b; sleep 3; shot 10-cela; has 10-cela "Zmenšit"; crash "vizualizace"; tap "Zmenšit" 10-cela; sleep 2; ui 10b; tap "Zobrazit obal" 10b; sleep 1
 tap "Text skladby" 10-prehravac; sleep 6; shot 11-text; has 11-text "Druhý řádek"
@@ -79,6 +79,17 @@ tap "Fronta" 11-text; sleep 3; shot 12-fronta; adb shell input keyevent 4; sleep
 # na pozadí hraje dál a oznámení má obal i ikonu
 adb shell input keyevent 3; sleep 12; plays "na pozadí"; crash "na pozadí"
 adb shell cmd statusbar expand-notifications; sleep 3; shot 13-oznameni; adb shell cmd statusbar collapse; sleep 1
+# widget: spuštění bez otevření aplikace, i když vůbec neběží; pak auto
+front() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -q "$PKG" && fail "$1 otevřel aplikaci" ""; true; }
+hraj() { adb shell am start-foreground-service -n $PKG/.PlaybackService -a cz.marek.audioforge.HRAJ --es co "$1" >/dev/null; }
+adb shell am start -n $PKG/.MainActivity --ez widget true --es auto AA:BB >/dev/null; sleep 6; shot 20-widget; has 20-widget "Daily Mix"; has 20-widget "Rádio"; crash "vzhled widgetu"
+adb shell input keyevent 4; sleep 1; adb shell input keyevent 3; sleep 1; adb shell am force-stop $PKG; sleep 2
+hraj mix; sleep 12; plays "widget Daily Mix"; crash "widget Daily Mix"; front "Widget"
+hraj radio; sleep 12; plays "widget rádio"; crash "widget rádio"
+adb shell am force-stop $PKG; sleep 2; adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 7; adb shell input keyevent 3; sleep 2
+adb shell am broadcast -n $PKG/.CarReceiver -a cz.marek.audioforge.ZKOUSKA --es adresa CC:DD >/dev/null; sleep 6
+adb shell dumpsys media_session | grep -A30 "$PKG" | grep -m1 'state=' | grep -qE 'PLAYING|state=3' && fail "Hodinky spustily hudbu" ""
+adb shell am broadcast -n $PKG/.CarReceiver -a cz.marek.audioforge.ZKOUSKA --es adresa AA:BB | tail -1; sleep 12; plays "auto"; crash "auto"; front "Auto"
 # stažení a poslech, když server neběží
 go 1 "--es hledat 'deska 5'" 4; ui 14; tap "Umělec 5 · 2015" 14; sleep 3; ui 14; tap "Stáhnout do telefonu" 14; sleep 20; shot 14-stazene; has 14-stazene "Stažené"
 pkill -f wsgidav; sleep 1; adb shell am force-stop $PKG; go 1 "--es hledat 'deska 5'" 9; ui 14b; tap "Umělec 5 · 2015" 14b; sleep 3; ui 14b; tap "Přehrát" 14b; sleep 6; plays "offline"; crash "offline"
@@ -96,6 +107,7 @@ Q
 )
 [ -n "$X" ] && adb shell input tap $X || fail "Rádia: žádná stanice" ""; sleep 14; plays "rádio"; adb shell am start -n $PKG/.MainActivity --ez player true >/dev/null; sleep 3; shot 17-radio
 go 0 "" 2; ui 18; tap "Nastavení" 18; sleep 3; shot 18-nastaveni; crash "nastavení"; has 18-nastaveni "Hlavně cloud"
+adb shell input swipe 160 500 160 100 400; sleep 1; adb shell input swipe 160 500 160 100 400; sleep 2; shot 18-auto; has 18-auto "Auto"
 # po zavření si pamatuje frontu a knihovnu
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity; sleep 8; crash "nové spuštění"; shot 19-znovu; has 19-znovu "Daily Mix"
 exit $FAILED

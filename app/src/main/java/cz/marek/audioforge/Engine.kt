@@ -62,6 +62,7 @@ object Engine {
     private var sleep: Job? = null
 
     private var made: ExoPlayer? = null
+    val alive get() = made != null
     val player: ExoPlayer get() = made ?: create(App.ctx).also { made = it }
 
     private fun create(ctx: Context): ExoPlayer {
@@ -121,6 +122,7 @@ object Engine {
         index = p.currentMediaItemIndex
         current = p.currentMediaItem?.let { track(it) }
         tick()
+        Widgets.playing()
     }
 
     private fun track(m: MediaItem) = known[m.mediaId] ?: Library.by[m.mediaId]
@@ -194,6 +196,7 @@ object Engine {
             i > 0 -> x.substring(0, i).trim() to x.substring(i + 3).trim()
             else -> "" to x
         }
+        Widgets.playing()
         val a = onAir
         swap(if (a == null) meta(t) else meta(t.copy(title = a.second, artist = a.first, album = t.title)))
     }
@@ -221,6 +224,11 @@ object Engine {
         val p = player
         if (p.mediaItemCount == 0) return
         if (p.isPlaying || wants) return p.pause()
+        start()
+    }
+
+    fun start() {
+        val p = player
         errors = 0
         if (p.playbackState == Player.STATE_IDLE) p.prepare()
         if (p.playbackState == Player.STATE_ENDED) p.seekTo(0, 0)
@@ -275,18 +283,27 @@ object Engine {
         }
     }
 
-    fun restore() {
-        val p = player
-        if (p.mediaItemCount > 0) return
+    class Saved(val items: List<MediaItem>, val index: Int, val pos: Long)
+
+    /** Fronta z minula. */
+    fun saved(): Saved? {
         val l = prefs.objects("queue").map { o ->
             Library.by[o.optString("id")] ?: Track(o.optString("id"), o.optString("s"), o.optString("t"), o.optString("a"), o.optString("al"),
                 duration = o.optLong("d"), logo = o.optString("l"))
         }
+        if (l.isEmpty()) return null
+        return Saved(l.map(::item), prefs.int("q_index", 0).coerceIn(0, l.size - 1), prefs.p.getLong("q_pos", 0))
+    }
+
+    fun one(t: Track) = Saved(listOf(item(t)), 0, 0)
+
+    fun restore() {
+        val p = player
+        if (p.mediaItemCount > 0) return
+        val s = saved()         // dřív než nastavení míchání, to stav znovu uloží
         p.shuffleModeEnabled = prefs.bool("shuffle", false)
         p.repeatMode = prefs.int("repeat", Player.REPEAT_MODE_OFF)
-        if (l.isEmpty()) return
-        val i = prefs.int("q_index", 0).coerceIn(0, l.size - 1)
-        p.setMediaItems(l.map(::item), i, prefs.p.getLong("q_pos", 0))
+        if (s != null) p.setMediaItems(s.items, s.index, s.pos)
     }
 }
 

@@ -1,5 +1,16 @@
 package cz.marek.audioforge
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.appwidget.AppWidgetManager
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothManager
+import android.content.ComponentName
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.*
 import androidx.activity.result.contract.*
 import androidx.compose.animation.*
@@ -223,6 +234,8 @@ fun SettingsScreen(vm: AppVM) {
                 }, fontSize = 12.sp, color = Dim)
                 Sect("Ekvalizér")
                 EqPanel()
+                CarPanel()
+                WidgetPanel()
                 Sect("Stahování a texty")
                 var wifi by remember { mutableStateOf(App.prefs.bool("wifi_only", true)) }
                 Toggle("Stahovat jen přes Wi-Fi", wifi) { wifi = it; App.prefs.put("wifi_only", it); if (Library.offline.values.any { o -> o.state == 0 }) Offline.start() }
@@ -249,6 +262,45 @@ private fun Toggle(s: String, on: Boolean, set: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().clickable { set(!on) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(s, Modifier.weight(1f))
         Switch(on, set)
+    }
+}
+
+/** Výběr autorádia ze spárovaných zařízení. Nic není zapnuté, dokud uživatel auto neoznačí. */
+@Composable
+private fun CarPanel() {
+    val c = LocalContext.current
+    fun allowed() = Build.VERSION.SDK_INT < 31 || c.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+    var ok by remember { mutableStateOf(allowed()) }
+    var cars by remember { mutableStateOf(Car.chosen()) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok = allowed() }
+    Sect("Auto")
+    Text("Po připojení autorádia přes Bluetooth hudba sama naváže tam, kde skončila. Označte jen auto, na hodinky ani sluchátka se pak nic nespustí.", fontSize = 12.sp, color = Dim)
+    if (!ok) return OutlinedButton(onClick = { ask.launch(Manifest.permission.BLUETOOTH_CONNECT) }, Modifier.padding(top = 8.dp)) { Text("Vybrat autorádio") }
+    val l = remember(ok) {
+        @SuppressLint("MissingPermission")
+        fun read() = runCatching {
+            c.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices.orEmpty().map { d ->
+                val k = d.bluetoothClass?.deviceClass
+                Triple(d.address, d.name ?: d.address, k == BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO || k == BluetoothClass.Device.AUDIO_VIDEO_HANDSFREE)
+            }.sortedWith(compareBy({ !it.third }, { it.second.lowercase() }))
+        }.getOrDefault(emptyList())
+        read()
+    }
+    if (l.isEmpty()) Text("Žádné spárované zařízení. Zapněte Bluetooth, spárujte telefon s autem a otevřete Nastavení znovu.", fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+    l.forEach { (address, name, car) ->
+        Toggle(if (car) "$name (auto)" else name, address in cars) { Car.choose(address, it); cars = Car.chosen() }
+    }
+}
+
+@Composable
+private fun WidgetPanel() {
+    val c = LocalContext.current
+    val m = remember { AppWidgetManager.getInstance(c) }
+    if (m == null || !m.isRequestPinAppWidgetSupported) return
+    Sect("Widget na plochu")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { m.requestPinAppWidget(ComponentName(c, SmallWidget::class.java), null, null) }) { Text("Přidat 4×1") }
+        OutlinedButton(onClick = { m.requestPinAppWidget(ComponentName(c, LargeWidget::class.java), null, null) }) { Text("Přidat 4×2") }
     }
 }
 

@@ -86,21 +86,6 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     fun savedTiles() = Library.saved.map { Tile("saved", "${it.id}", it.name, listOf(plural(it.tracks.size), Home.names(it.tracks, 2)).filter { x -> x.isNotEmpty() }
         .joinToString(" · "), it.tracks, Home.mosaic(it.tracks)) }
 
-    /** Daily Mixy na dnešek: přes den stejné, o půlnoci nové. */
-    private fun daily(all: List<Track>, today: String): List<Home.Mix> {
-        val o = runCatching { JSONObject(prefs.str("daily", "{}")) }.getOrDefault(JSONObject())
-        // když hudby mezitím hodně přibylo (připojený cloud, čtou se značky), vznikne výběr znovu z celku
-        if (o.optString("day") == today && all.size <= o.optInt("of") * GROWN) {
-            val a = o.optJSONArray("mixes") ?: JSONArray()
-            val m = (0 until a.length()).map { a.getJSONObject(it) }.map { x -> x.getJSONArray("ids").let { i -> Home.Mix(x.optString("name"), (0 until i.length()).map(i::getString)) } }
-            val have = all.mapTo(HashSet()) { it.id }
-            if (m.isNotEmpty() && m.all { x -> x.ids.count { it in have } >= x.ids.size * .7 }) return m
-        }
-        val m = Home.makeDaily(all, today, System.currentTimeMillis())
-        prefs.put("daily", JSONObject().put("day", today).put("of", all.size).put("mixes", JSONArray(m.map { JSONObject().put("name", it.name).put("ids", JSONArray(it.ids)) })).toString())
-        return m
-    }
-
     private fun build() {
         val all = Library.all
         val saved = savedTiles()
@@ -113,7 +98,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         building = viewModelScope.launch {
             val r = withContext(Dispatchers.Default) {
                 val use = Home.source(all, from, today)
-                val s = Home.shelves(use, saved, daily(use, today), off, layout, seed, System.currentTimeMillis(), heard(all))
+                val s = Home.shelves(use, saved, Quick.daily(use, today), off, layout, seed, System.currentTimeMillis(), heard(all))
                 val have = use.mapTo(HashSet()) { it.id }
                 val grown = use.size > picked * GROWN
                 if (grown) picked = use.size

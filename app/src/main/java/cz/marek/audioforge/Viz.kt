@@ -129,7 +129,7 @@ private fun VizCanvas(mode: String, modifier: Modifier) {
             "circle" -> circle(p, s)
             "fall" -> drawImage(s.bmp.asImageBitmap(), dstSize = IntSize(size.width.toInt(), size.height.toInt()), filterQuality = FilterQuality.Low)
             "tunnel" -> clipRect { tunnel(p, s) }
-            else -> inset(pad) { drawBars(p, s.st, max(5.dp.toPx(), size.height / 46), .28f) }
+            else -> inset(pad, pad, pad, max(pad, 50.dp.toPx())) { drawBars(p, s.st, max(5.dp.toPx(), size.height / 46), .28f) }
         }
     }
 }

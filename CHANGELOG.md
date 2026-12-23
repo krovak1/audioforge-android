@@ -8,3 +8,5 @@
 - Playlisty, stahování pro poslech offline, rádia celého světa, texty běžící s hudbou, ekvalizér, časovač vypnutí.
 - Knihovna podle alb, interpretů, skladeb, žánrů a složek, kategorie Bez ID3 tagů a filtr podle ID3 v nabídce zobrazení.
 - Vizualizace místo obalu i na celou obrazovku: sloupce se špičkami, zrcadlo, osciloskop, kruh, vodopád a tunel. Displej přepíná spektrum a osciloskop.
+- Widgety 4×1 a 4×2: přehrávač a obaly, které hudbu pustí na jedno klepnutí bez otevření aplikace.
+- Po připojení vybraného autorádia hudba sama naváže tam, kde skončila.
