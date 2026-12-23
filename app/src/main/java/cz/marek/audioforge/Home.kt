@@ -48,9 +48,10 @@ object Home {
 
     /**
      * Z čeho Domů vybírá. „Hlavně cloud“: celý cloud a k němu z telefonu nejvýš čtvrtina toho, každý den jiná alba.
-     * Dokud v cloudu nic není, bere se telefon.
+     * Dokud v cloudu nic není, bere se telefon. Jen skladby s vyplněným ID3.
      */
-    fun source(all: List<Track>, mode: String, day: String): List<Track> {
+    fun source(lib: List<Track>, mode: String, day: String): List<Track> {
+        val all = tagFilter(lib, 1)         // bez interpreta a názvu do výběrů nepatří
         val (cloud, phone) = all.partition { it.cloud }
         return when (mode) {
             "cloud" -> cloud
@@ -64,6 +65,40 @@ object Home {
                     if (out.size - cloud.size + g.size <= cloud.size / 4) out += g
                 out
             }
+        }
+    }
+
+    /** Filtr značek: 0 všechno, 1 s ID3, 2 bez ID3. Soubor, který se z cloudu teprve čte, je zatím jen ve „všechno“. */
+    fun tagFilter(l: List<Track>, f: Int) = when (f) { 1 -> l.filter { it.tagged && !it.bare }; 2 -> l.filter { it.bare }; else -> l }
+
+    private fun inOrder(l: List<Track>) = l.sortedWith(compareBy({ natural(it.dir) }, { if (it.cloud) natural(it.id) else "" }, { it.trackNo }, { natural(it.title) }))
+
+    /** Složky knihovny. key = zdroj|cesta; prázdný = zdroje (telefon a cloudy). */
+    fun folder(all: List<Track>, key: String, names: Map<String, String>): Pair<List<Tile>, List<Track>> {
+        fun tile(k: String, n: String, l: List<Track>) = inOrder(l).let { Tile("folder", k, n, plural(l.size), it, mosaic(it)) }
+        if (key.isEmpty()) return all.groupBy { it.src }.map { (s, l) -> tile("$s|", names[s] ?: s, l) }.sortedBy { fold(it.title) } to emptyList()
+        val src = key.substringBefore('|')
+        val dir = key.substringAfter('|')
+        val here = ArrayList<Track>()
+        val sub = HashMap<String, MutableList<Track>>()
+        for (t in all) {
+            if (t.src != src) continue
+            val d = t.dir.trim('/')
+            if (d == dir) here += t
+            else if (dir.isEmpty() || d.startsWith("$dir/")) sub.getOrPut((if (dir.isEmpty()) d else d.substring(dir.length + 1)).substringBefore('/')) { ArrayList() } += t
+        }
+        return sub.map { (n, l) -> tile("$src|" + if (dir.isEmpty()) n else "$dir/$n", n, l) }.sortedBy { natural(it.title) } to inOrder(here)
+    }
+
+    /** Přeskočí složky, ve kterých je jen jedna další složka. */
+    fun folderStart(all: List<Track>, key: String, names: Map<String, String>): Tile? {
+        var x: Tile? = null
+        var k = key
+        while (true) {
+            val (f, t) = folder(all, k, names)
+            if (f.size != 1 || t.isNotEmpty()) return x
+            x = f[0]
+            k = f[0].key
         }
     }
 
@@ -193,7 +228,7 @@ object Home {
 
     fun randomAlbum(als: List<Tile>, avoid: String?): Tile? {
         val l = als.filter { it.key != avoid }
-        return (l.filter { it.tracks.size >= 4 }.ifEmpty { l }).randomOrNull()
+        return l.filter { it.tracks.size >= 4 }.ifEmpty { l }.randomOrNull()
     }
 
     /** Uložený playlist, nebo namátkou složený z jednoho žánru, desetiletí či ze všeho. */
@@ -215,6 +250,7 @@ object Home {
                 /** Pro řady podle poslechu: tam rozhoduje, co hrálo, ne odkud. */ heard: List<Track> = all): List<Shelf> {
         val rng = Random(seed)
         val als by lazy { albums(all) }
+        val told = tagFilter(heard, 1)
         val gs by lazy { genres(songs(all)) }
         val out = ArrayList<Shelf>()
         fun song(t: Track) = Tile("song", t.id, t.title, t.artist, listOf(t))
@@ -227,14 +263,14 @@ object Home {
                         if (l.isEmpty()) null else mix("daily$i", "Daily Mix ${i + 1}", l, m.name)
                     }
                 }
-                "recent" -> albums(heard).filter { a -> a.tracks.any { it.last > 0 } }.sortedByDescending { a -> a.tracks.maxOf { it.last } }.take(20)
+                "recent" -> albums(told).filter { a -> a.tracks.any { it.last > 0 } }.sortedByDescending { a -> a.tracks.maxOf { it.last } }.take(20)
                 "added" -> als.sortedWith(compareByDescending<Tile> { a -> a.tracks.maxOf { it.added } / DAY }
                     .thenByDescending { a -> a.tracks.maxOf { it.mtime } }).take(20)
                 "random" -> als.filter { it.tracks.size >= 4 }.ifEmpty { als }.sortedBy { it.key }.shuffled(rng).take(20)
                 "saved" -> saved
                 "offline" -> albums(heard.filter { it.id in offline }).ifEmpty { heard.filter { it.id in offline }.take(20).map(::song) }
-                "top" -> heard.filter { it.plays > 0 }.sortedByDescending { it.plays }.take(20).map(::song)
-                "forgotten" -> heard.filter { it.plays > 0 && now - it.last > 60 * DAY }.sortedByDescending { it.plays }.take(20).map(::song)
+                "top" -> told.filter { it.plays > 0 }.sortedByDescending { it.plays }.take(20).map(::song)
+                "forgotten" -> told.filter { it.plays > 0 && now - it.last > 60 * DAY }.sortedByDescending { it.plays }.take(20).map(::song)
                 "decades" -> decades(songs(all)).filter { variety(it.value) >= MIN_MIX }
                     .map { (d, l) -> mix("d$d", decadeName(d), pick(l, MIX_LEN, rng)) }
                 else -> {

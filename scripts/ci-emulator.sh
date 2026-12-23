@@ -47,11 +47,18 @@ tap "Přehrát" 02-domu-telefon; sleep 6; crash "přehrání z telefonu"; plays 
 
 # cloud: připojit, přidat do knihovny, přečíst značky
 go() { adb shell "am start -n $PKG/.MainActivity --ei tab $1 $2" >/dev/null; sleep "${3:-3}"; }
-go 3 "--es dav 'http://10.0.2.2:8088/dav|marek|tajne heslo|/Hudba'" 30; crash "cloud"; shot 04-cloud; has 04-cloud "Odebrat z knihovny"
-adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 2; ui 04b; text 04b | grep -q "V knihovně" || { adb shell input keyevent 4; sleep 2; ui 04b; }; has 04b "V knihovně 49 skladeb"
+go 3 "--es dav 'http://10.0.2.2:8088/dav|marek|tajne heslo|/Hudba'" 30; crash "cloud"; shot 04-cloud; has 04-cloud "Přehrát složku"
+adb shell input keyevent 4; sleep 3; shot 04b; has 04b "V knihovně 52 skladeb"
 go 0 "" 5; shot 05-domu; has 05-domu "Daily Mix"
 adb shell input swipe 160 500 160 150 300; sleep 2; shot 05b-domu; adb shell input swipe 160 150 160 500 300
+for v in big small list compact; do go 0 "--es velikost $v" 2; adb shell input swipe 160 500 160 150 300; sleep 2; shot "05-$v"; done; go 0 "--es velikost grid" 1; crash "velikosti"
 go 1 "" 4; shot 06-alba; has 06-alba "Deska"
+adb shell input swipe 280 175 60 175 300; sleep 1; ui 06b; tap "Složky" 06b; sleep 3; shot 06-slozky; has 06-slozky "Telefon"
+tap "Zkušební cloud" 06-slozky; sleep 2; ui 06c; tap "Hudba" 06c last; sleep 2; shot 06-slozka; has 06-slozka "Bez značek"
+tap "Bez značek" 06-slozka; sleep 2; shot 06-slozka2; has 06-slozka2 "nahrávka"
+tap "Přehrát" 06-slozka2; sleep 7; plays "složka"; crash "složky"
+go 1 "" 2; adb shell input swipe 280 175 60 175 300; sleep 1; ui 06d; tap "Bez ID3 tagů" 06d; sleep 2; shot 06-bezid3; has 06-bezid3 "nahrávka"
+tap "Velikost" 06-bezid3; sleep 2; shot 06-nabidka; has 06-nabidka "Jen s ID3 tagy"; tap "Jen s ID3 tagy" 06-nabidka; sleep 2; ui 06e; tap "Složky" 06e; sleep 2; ui 06e; has 06e "Zrušit filtr"; tap "Zrušit filtr" 06e; sleep 1
 adb shell "am start -n $PKG/.MainActivity --ei tab 1 --es hledat 'deska 3'" >/dev/null; sleep 4; shot 07-hledani; tap "Umělec 3 · 2013" 07-hledani; sleep 4; shot 08-album; has 08-album "4 skladby"
 tap "Přehrát" 08-album; sleep 9; crash "přehrání z cloudu"; plays "cloud"; ui 09; has 09 "Pauza"
 adb shell dumpsys media_session | grep -A40 "$PKG" | grep -m1 -i "description=" | tee /tmp/popis; grep -q "Umělec 3" /tmp/popis || fail "Scrobbler nedostane údaje" "$(cat /tmp/popis)"

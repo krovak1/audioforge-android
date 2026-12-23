@@ -8,7 +8,8 @@ data class Track(
     val id: String, val src: String = LOCAL, val title: String = "", val artist: String = "", val album: String = "",
     val albumArtist: String = "", val duration: Long = 0, val trackNo: Int = 0, val discNo: Int = 0, val year: String = "",
     val genre: String = "", val dir: String = "", val size: Long = 0, val mtime: Long = 0, val added: Long = 0,
-    val plays: Int = 0, val last: Long = 0, val tagged: Boolean = true, val logo: String = "",
+    val plays: Int = 0, val last: Long = 0, val tagged: Boolean = true,
+    /** V souboru chybí interpret nebo název. */ val bare: Boolean = false, val logo: String = "",
 ) {
     val live get() = src == RADIO
     val cloud get() = src != LOCAL && src != RADIO
@@ -29,6 +30,11 @@ private val MARKS = Regex("\\p{Mn}+")
 fun fold(s: String): String =
     if (s.all { it.code < 128 }) s.lowercase(Locale.ROOT)
     else MARKS.replace(Normalizer.normalize(s, Normalizer.Form.NFD), "").lowercase(Locale.ROOT)
+
+private val DIGITS = Regex("\\d+")
+
+/** Řazení názvů souborů: 2 před 10. */
+fun natural(s: String): String = DIGITS.replace(fold(s)) { it.value.padStart(8, '0') }
 
 val AUDIO_EXT = setOf("mp3", "flac", "ogg", "oga", "opus", "m4a", "m4b", "aac", "wav", "mka", "amr", "3gp", "mp4a", "weba")
 

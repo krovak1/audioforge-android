@@ -16,6 +16,8 @@ for i in 1 2 3; do tvorit "/tmp/telefon/Telefon $i" "Kapela $i" "Album z telefon
 g=(House House House House House Rock Rock Rock Rock Rock Trance Trance)
 for i in $(seq 0 11); do tvorit "/tmp/cloud/Hudba/Umělec $i/Deska #$i + ž" "Umělec $i" "Deska $i" "20$((10 + i))" "${g[$i]}" "${barvy[$((i % 6))]}" 4 70; done
 ffmpeg -v error -y -f lavfi -i sine=500:duration=65 -metadata title="Bezztrátová" -metadata artist="Umělec 1" -metadata album="Deska 1" "/tmp/cloud/Hudba/Umělec 1/Deska #1 + ž/9 flac.flac"
+mkdir -p "/tmp/cloud/Hudba/Bez značek"
+for n in 1 2 10; do ffmpeg -v error -y -f lavfi -i "sine=$((300 + n * 20)):duration=65" -map_metadata -1 -id3v2_version 0 -b:a 96k "/tmp/cloud/Hudba/Bez značek/$n nahrávka.mp3"; done
 printf '[00:00.00]První řádek\n[00:03.00]Druhý řádek\n[00:06.00]Třetí řádek\n[01:05.00]Konec\n' > "/tmp/cloud/Hudba/Umělec 3/Deska #3 + ž/1 - soubor 1.lrc"
 cat > /tmp/dav.yaml <<Y
 host: 0.0.0.0

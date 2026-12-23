@@ -94,7 +94,7 @@ object Library {
                     artist = s(2).ifEmpty { ga }, album = s(3).let { if (bare && it == dir.substringAfterLast('/')) "" else it },
                     albumArtist = if (r) s(13) else "", duration = c.getLong(4), trackNo = (n % 1000).takeIf { it > 0 } ?: if (bare) gn else 0,
                     discNo = n / 1000, year = c.getInt(6).takeIf { it > 0 }?.toString().orEmpty(), genre = if (r) Id3.genreName(s(12)) else "",
-                    dir = dir, size = c.getLong(7), mtime = c.getLong(8) * 1000, added = c.getLong(9) * 1000)
+                    dir = dir, size = c.getLong(7), mtime = c.getLong(8) * 1000, added = c.getLong(9) * 1000, bare = bare || s(2).isEmpty())
             }
         } ?: return
         merge(Track.LOCAL, out)
@@ -103,7 +103,7 @@ object Library {
     /** Zapíše nové a změněné, odebere smazané. */
     private fun merge(src: String, found: List<Track>) {
         val old = App.db.tracks().filter { it.src == src }.associateBy { it.id }
-        App.db.put(found.filter { t -> old[t.id].let { it == null || it.size != t.size || it.mtime != t.mtime || t.tagged && it.search != t.search } })
+        App.db.put(found.filter { t -> old[t.id].let { it == null || it.size != t.size || it.mtime != t.mtime || t.tagged && (it.search != t.search || it.bare != t.bare) } })
         App.db.remove(old.keys - found.map { it.id }.toSet())
     }
 
@@ -158,7 +158,7 @@ object Library {
             val i = Id3(b)
             return t.copy(title = i.title.ifEmpty { t.title }, artist = i.artist.ifEmpty { if (i.title.isEmpty()) t.artist else "" }.ifEmpty { t.artist },
                 album = i.album.ifEmpty { t.album }, albumArtist = i.albumArtist, genre = i.genre, year = i.year,
-                trackNo = i.trackNo.takeIf { it > 0 } ?: t.trackNo, discNo = i.discNo, duration = i.duration(), tagged = true)
+                trackNo = i.trackNo.takeIf { it > 0 } ?: t.trackNo, discNo = i.discNo, duration = i.duration(), tagged = true, bare = i.title.isEmpty() || i.artist.isEmpty())
         }
         return retriever(b) { r ->
             fun g(k: Int) = r.extractMetadata(k)?.trim().orEmpty()
@@ -169,7 +169,8 @@ object Library {
                     .ifEmpty { g(MediaMetadataRetriever.METADATA_KEY_DATE) })?.value.orEmpty(),
                 trackNo = n(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER).takeIf { it > 0 } ?: t.trackNo,
                 discNo = n(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER),
-                duration = g(MediaMetadataRetriever.METADATA_KEY_DURATION).toLongOrNull() ?: 0, tagged = true)
+                duration = g(MediaMetadataRetriever.METADATA_KEY_DURATION).toLongOrNull() ?: 0, tagged = true,
+                bare = g(MediaMetadataRetriever.METADATA_KEY_TITLE).isEmpty() || g(MediaMetadataRetriever.METADATA_KEY_ARTIST).isEmpty())
         }
     }
 

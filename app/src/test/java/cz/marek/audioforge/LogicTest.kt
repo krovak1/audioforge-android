@@ -93,6 +93,27 @@ class LogicTest {
         eq(Home.source(phone, "prefer", "x").size, phone.size)          // bez cloudu se bere telefon
         yes(Home.source(phone + cloud, "cloud", "x").all { it.cloud }); yes(Home.source(phone + cloud, "local", "x").none { it.cloud })
         eq(Home.source(phone + cloud, "all", "x").size, phone.size + cloud.size)
+        // bez ID3 a dosud nepřečtené do výběrů nepatří
+        val odd = cloud.mapIndexed { i, t -> when (i % 4) { 0 -> t.copy(bare = true); 1 -> t.copy(tagged = false); else -> t } }
+        val s = Home.source(odd, "prefer", "x")
+        eq(s.size, odd.size / 2); yes(s.none { it.bare || !it.tagged })
+        val sh = Home.shelves(s, emptyList(), Home.makeDaily(s, "x", 5), emptySet(), Home.SECTIONS.map { Home.Sec(it.first, true) }, 1, 100, odd.map { it.copy(plays = 3, last = 5) })
+        yes(sh.flatMap { it.tiles }.flatMap { it.tracks }.none { it.bare || !it.tagged }, "v řadách na Domů")
+    }
+
+    @Test fun slozky() {
+        val n = mapOf("local" to "Telefon", "a" to "pCloud")
+        fun c(d: String, f: String, bare: Boolean = false, tagged: Boolean = true) = Track("dav://a$d/$f", "a", f, dir = d, bare = bare, tagged = tagged)
+        val l = listOf(c("/Hudba/Rock", "10 x.mp3"), c("/Hudba/Rock", "2 y.mp3", bare = true), c("/Hudba/Rock/Živě", "1.mp3"), c("/Hudba/Pop", "a.mp3", tagged = false),
+            Track("content://1", title = "T", dir = "Music/Já"))
+        eq(Home.folder(l, "", n).first.map { it.title }, listOf("pCloud", "Telefon"))
+        eq(Home.folder(l, "a|", n).first.map { it.title }, listOf("Hudba"))
+        val (f, t) = Home.folder(l, "a|Hudba/Rock", n)
+        eq(f.map { it.title }, listOf("Živě")); eq(t.map { it.title }, listOf("2 y.mp3", "10 x.mp3"))
+        eq(Home.folder(l, "a|Hudba", n).first.map { it.title to it.tracks.size }, listOf("Pop" to 1, "Rock" to 3))
+        eq(Home.folderStart(l.filter { it.cloud }, "", n)!!.key, "a|Hudba")
+        eq(Home.folderStart(l, "", n), null); eq(Home.folderStart(emptyList(), "", n), null)
+        eq(listOf(0, 1, 2).map { Home.tagFilter(l, it).size }, listOf(5, 3, 1))
     }
 
     // --- ID3 ---

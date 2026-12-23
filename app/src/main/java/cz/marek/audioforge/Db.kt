@@ -15,7 +15,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "knihovna.db", null, 1) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE tracks(id TEXT PRIMARY KEY, src TEXT, title TEXT, artist TEXT, album TEXT, albumArtist TEXT, duration INT,
             trackNo INT, discNo INT, year TEXT, genre TEXT, dir TEXT, size INT, mtime INT, added INT, plays INT DEFAULT 0, last INT DEFAULT 0,
-            tagged INT DEFAULT 1)""")
+            tagged INT DEFAULT 1, bare INT DEFAULT 0)""")
         db.execSQL("CREATE INDEX src ON tracks(src)")
         db.execSQL("CREATE TABLE lists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)")
         db.execSQL("CREATE TABLE items(list INT, pos INT, track TEXT, title TEXT, artist TEXT, album TEXT, duration INT, src TEXT)")
@@ -25,7 +25,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "knihovna.db", null, 1) {
     override fun onUpgrade(db: SQLiteDatabase, a: Int, b: Int) {}
 
     private fun Cursor.track() = Track(getString(0), getString(1), getString(2), getString(3), getString(4), getString(5), getLong(6), getInt(7),
-        getInt(8), getString(9), getString(10), getString(11), getLong(12), getLong(13), getLong(14), getInt(15), getLong(16), getInt(17) != 0)
+        getInt(8), getString(9), getString(10), getString(11), getLong(12), getLong(13), getLong(14), getInt(15), getLong(16), getInt(17) != 0, getInt(18) != 0)
 
     private fun <T> Cursor.all(f: Cursor.() -> T): List<T> = use { val l = ArrayList<T>(count); while (moveToNext()) l += f(); l }
 
@@ -37,7 +37,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "knihovna.db", null, 1) {
             val v = ContentValues().apply {
                 put("src", t.src); put("title", t.title); put("artist", t.artist); put("album", t.album); put("albumArtist", t.albumArtist)
                 put("duration", t.duration); put("trackNo", t.trackNo); put("discNo", t.discNo); put("year", t.year); put("genre", t.genre)
-                put("dir", t.dir); put("size", t.size); put("mtime", t.mtime); put("tagged", if (t.tagged) 1 else 0)
+                put("dir", t.dir); put("size", t.size); put("mtime", t.mtime); put("tagged", if (t.tagged) 1 else 0); put("bare", if (t.bare) 1 else 0)
             }
             if (db.update("tracks", v, "id=?", arrayOf(t.id)) == 0) {
                 v.put("id", t.id)

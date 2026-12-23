@@ -40,6 +40,8 @@ import kotlinx.coroutines.withContext
 
 val VIEWS = listOf("big" to "Velké dlaždice", "grid" to "Střední dlaždice", "small" to "Malé dlaždice", "list" to "Seznam", "compact" to "Kompaktní seznam")
 
+val TAG_FILTERS = listOf("Všechny skladby", "Jen s ID3 tagy", "Jen bez ID3 tagů")
+
 fun viewIcon(k: String) = when (k) {
     "big" -> Icons.Default.CropSquare
     "small" -> Icons.Default.Apps
@@ -192,6 +194,9 @@ fun TrackRow(vm: AppVM, t: Track, no: String = "", cover: Boolean = true, onMenu
 // ============================================================ okno
 @Composable
 fun Root(vm: AppVM) {
+    // klávesnice z hledání nemá zůstat přes přehrávač, album ani nastavení
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(vm.playerOpen, vm.settingsOpen, vm.stack.size) { if (vm.playerOpen || vm.settingsOpen || vm.stack.isNotEmpty()) focus.clearFocus(true) }
     BackHandler(enabled = vm.settingsOpen || vm.playerOpen || vm.stack.isNotEmpty() || vm.query.isNotEmpty() || vm.tab != 0) { vm.back() }
     Surface(Modifier.fillMaxSize().background(bgBrush()), color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground) {
         val crash = vm.crash
@@ -227,13 +232,14 @@ fun MainPane(vm: AppVM) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (search || vm.query.isNotEmpty()) {
                 val fr = remember { FocusRequester() }
-                LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+                LaunchedEffect(Unit) { if (search) runCatching { fr.requestFocus() } }
                 SearchField(vm.query, if (vm.tab == 4) "Hledat stanici…" else "Hledat hudbu…", { vm.query = it; if (vm.tab == 4) vm.loadRadio(it) },
                     Modifier.weight(1f).focusRequester(fr))
                 IconButton(onClick = { search = false; if (vm.query.isNotEmpty()) { vm.query = ""; if (vm.tab == 4) vm.loadRadio("") } }) { Icon(Icons.Default.Close, "Zavřít hledání", tint = Dim) }
             } else {
                 Image(painterResource(R.drawable.ic_fg), null, Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(accentBrush()).scale(1.35f))
-                Text("AudioForge", fontWeight = FontWeight.Bold, fontSize = if (LocalConfiguration.current.screenWidthDp < 360) 15.sp else 19.sp, maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.weight(1f).padding(start = 10.dp))
+                val narrow = LocalConfiguration.current.screenWidthDp < 360
+                Text("AudioForge", fontWeight = FontWeight.Bold, fontSize = if (narrow) 13.sp else 19.sp, letterSpacing = 0.sp, softWrap = false, maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.weight(1f).padding(start = if (narrow) 6.dp else 10.dp))
                 IconButton(onClick = { search = true }) { Icon(Icons.Default.Search, "Hledat", tint = Dim) }
                 Box {
                     IconButton(onClick = { viewMenu = true }) { Icon(viewIcon(vm.view), "Velikost", tint = Dim) }
@@ -241,6 +247,11 @@ fun MainPane(vm: AppVM) {
                         VIEWS.forEach { (k, n) ->
                             DropdownMenuItem({ Text(n, fontWeight = if (vm.view == k) FontWeight.Bold else FontWeight.Normal) }, { vm.pickView(k); viewMenu = false },
                                 leadingIcon = { Icon(viewIcon(k), null, tint = if (vm.view == k) Accent else Dim) })
+                        }
+                        HorizontalDivider()
+                        TAG_FILTERS.forEachIndexed { i, n ->
+                            DropdownMenuItem({ Text(n, fontWeight = if (vm.tagFilter == i) FontWeight.Bold else FontWeight.Normal) }, { vm.pickTags(i); viewMenu = false; if (vm.tab != 1) vm.tab = 1 },
+                                leadingIcon = { Icon(if (vm.tagFilter == i) Icons.Default.RadioButtonChecked else Icons.Default.RadioButtonUnchecked, null, tint = if (vm.tagFilter == i) Accent else Dim) })
                         }
                     }
                 }
@@ -310,7 +321,8 @@ fun HomeTab(vm: AppVM) {
             }
         }
         items(shelves, key = { it.id }) { Shelf(vm, it) { edit = true } }
-        if (shelves.isEmpty()) item { Text("Pro zvolený zdroj tu zatím nic není. Změníte ho v Nastavení → Domů vybírá hudbu.", color = Dim, modifier = Modifier.padding(16.dp)) }
+        if (shelves.isEmpty()) item { Text(if (Library.all.any { !it.tagged }) "Domů vybírá jen skladby s vyplněným ID3 tagem. Značky z cloudu se právě čtou, výběry se tu brzy objeví."
+            else "Domů vybírá jen skladby s vyplněným ID3 tagem a pro zvolený zdroj tu žádné nejsou. Zdroj změníte v Nastavení.", color = Dim, modifier = Modifier.padding(16.dp)) }
         item(key = "upravit") {
             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { OutlinedButton(onClick = { edit = true }) { Text("Upravit Domů") } }
         }
@@ -389,7 +401,9 @@ fun HomeEdit(vm: AppVM, close: () -> Unit) {
 @Composable
 fun LibraryTab(vm: AppVM) {
     var part by remember { mutableStateOf(App.prefs.int("lib_part", 0)) }
-    val all = Library.all
+    val whole = Library.all
+    val all = remember(whole, vm.tagFilter) { Home.tagFilter(whole, vm.tagFilter) }
+    val bare = remember(whole) { Home.tagFilter(whole, 2) }
     val by by produceState<Triple<List<Tile>, List<Tile>, List<Tile>>?>(null, all) {
         value = withContext(Dispatchers.Default) {
             Triple(Home.albums(all).sortedBy { fold(it.title) }, Home.artists(all),
@@ -398,16 +412,27 @@ fun LibraryTab(vm: AppVM) {
     }
     Column {
         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            itemsIndexed(listOf("Alba", "Interpreti", "Skladby", "Žánry")) { i, n ->
+            itemsIndexed(listOf("Alba", "Interpreti", "Skladby", "Žánry", "Složky", "Bez ID3 tagů")) { i, n ->
                 FilterChip(part == i, { part = i; App.prefs.put("lib_part", i) }, { Text(n) })
             }
         }
         if (!vm.allowed) PermissionRow(vm)
+        if (vm.tagFilter > 0 && part != 5) Row(Modifier.fillMaxWidth().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(TAG_FILTERS[vm.tagFilter] + " · " + plural(all.size), fontSize = 12.sp, color = Accent, modifier = Modifier.weight(1f))
+            TextButton(onClick = { vm.pickTags(0) }) { Text("Zrušit filtr") }
+        }
         val b = by ?: return@Column
         when (part) {
             0 -> TileGrid(vm, b.first, "Zatím tu nejsou žádná alba.")
             1 -> TileGrid(vm, b.second, "Zatím tu nejsou žádní interpreti.")
             3 -> TileGrid(vm, b.third, "Skladby nemají vyplněný žánr.")
+            4 -> {
+                val names = vm.sources()
+                val start = remember(all, names) { Home.folderStart(all, "", names) }
+                val f = remember(all, names) { Home.folder(all, start?.key ?: "", names) }
+                if (f.second.isEmpty()) TileGrid(vm, f.first, "Zatím tu nejsou žádné složky.") else Detail(vm, start!!, false)
+            }
+            5 -> if (bare.isEmpty()) Center("Všechny skladby mají v ID3 tagu interpreta i název." + if (whole.any { !it.tagged }) " Část cloudu se ještě čte." else "") else Songs(vm, bare)
             else -> Songs(vm, all)
         }
     }
@@ -481,11 +506,14 @@ fun SearchResults(vm: AppVM) {
 
 // ============================================================ album, mix, interpret, playlist
 @Composable
-fun Detail(vm: AppVM, start: Tile) {
+fun Detail(vm: AppVM, start: Tile, top: Boolean = true) {
     val saved = if (start.kind == "saved") Library.saved.firstOrNull { "${it.id}" == start.key } else null
     if (start.kind == "saved" && saved == null && Library.ready) { LaunchedEffect(Unit) { vm.stack.remove(start) }; return }
     val tracks = saved?.tracks ?: start.tracks.map { Library.by[it.id] ?: it }
     val title = saved?.name ?: start.title
+    // složka: nahoře podsložky, pod nimi jen její vlastní skladby; tlačítka platí pro všechno uvnitř
+    val sub = if (start.kind == "folder") remember(tracks) { Home.folder(tracks, start.key, emptyMap()) } else null
+    val rows = sub?.second ?: tracks
     var rename by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     val albums = remember(start, tracks.size) { if (start.kind == "artist") Home.albums(start.tracks).sortedByDescending { it.sub.takeLast(4) } else emptyList() }
@@ -493,7 +521,7 @@ fun Detail(vm: AppVM, start: Tile) {
         item(key = "hlava") {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zpět") }
+                    if (top) IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zpět") }
                     Spacer(Modifier.weight(1f))
                     Box {
                         IconButton(onClick = { more = true }) { Icon(Icons.Default.MoreVert, "Další") }
@@ -513,7 +541,7 @@ fun Detail(vm: AppVM, start: Tile) {
                     TileCover(Tile(start.kind, start.key, title, "", tracks, if (saved != null) Home.mosaic(tracks) else start.covers), Modifier.size(128.dp), 14.dp, strip = false)
                     Column(Modifier.weight(1f).padding(start = 14.dp)) {
                         Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        if (saved == null && start.kind != "artist" && start.sub.isNotEmpty()) Text(start.sub, fontSize = 13.sp, color = Dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (saved == null && start.kind != "artist" && start.kind != "folder" && start.sub.isNotEmpty()) Text(start.sub, fontSize = 13.sp, color = Dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text("${plural(tracks.size)} · ${fmt(tracks.sumOf { it.duration })}", fontSize = 12.sp, color = Dim, modifier = Modifier.padding(top = 2.dp))
                     }
                 }
@@ -530,7 +558,17 @@ fun Detail(vm: AppVM, start: Tile) {
             }
         }
         if (albums.isNotEmpty()) item(key = "alba") { Shelf(vm, Home.Shelf("alba", "Alba", albums)) {} }
-        itemsIndexed(tracks, key = { i, t -> "$i|${t.id}" }) { i, t ->
+        if (sub != null) items(sub.first, key = { it.uid }) { f ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).combinedClickable(onLongClick = { menuTile(vm, f) }) { openTile(vm, f) }.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (vm.view == "compact") Icon(Icons.Default.Folder, null, tint = Color(0xFFFBBF24), modifier = Modifier.padding(vertical = 8.dp)) else TileCover(f, Modifier.padding(vertical = 5.dp).size(44.dp), 8.dp, strip = false)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(f.title, fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(f.sub, fontSize = 12.sp, color = Dim)
+                }
+                IconButton(onClick = { playTile(vm, f) }) { Icon(Icons.Default.PlayArrow, "Přehrát složku", tint = Accent) }
+            }
+        }
+        itemsIndexed(rows, key = { i, t -> "$i|${t.id}" }) { i, t ->
             val al = start.kind == "album"
             TrackRow(vm, t, if (al) "${t.trackNo.takeIf { it > 0 } ?: (i + 1)}" else "", !al, trailing = if (saved == null) null else ({
                 var m by remember { mutableStateOf(false) }
@@ -544,7 +582,7 @@ fun Detail(vm: AppVM, start: Tile) {
                         DropdownMenuItem({ Text("Odebrat z playlistu") }, { vm.setList(saved.id, tracks.filterIndexed { k, _ -> k != i }); m = false })
                     }
                 }
-            })) { Engine.play(tracks, i) }
+            })) { Engine.play(rows, i) }
         }
     }
     if (rename && saved != null) NameDialog("Přejmenovat playlist", saved.name, { rename = false }) { vm.renameList(saved.id, it); rename = false }

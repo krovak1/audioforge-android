@@ -116,6 +116,8 @@ object Clouds {
             throw CloudError("Server neodpovídá")
         } catch (e: java.net.UnknownHostException) {
             throw CloudError("Bez připojení k internetu, nebo server neexistuje")
+        } catch (e: java.net.ConnectException) {
+            throw CloudError("K serveru se nejde připojit")
         }
         if (x.isSuccessful) return x
         x.close()

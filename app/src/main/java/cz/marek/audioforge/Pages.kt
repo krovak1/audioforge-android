@@ -111,7 +111,7 @@ private fun CloudFolder(vm: AppVM, a: Account) {
     val l = vm.entries
     val tracks = remember(l, Library.by) { l.orEmpty().filter { !it.dir }.map { Library.by[Clouds.trackId(a.id, it.path)] ?: Library.remote(a, vm.path, it) } }
     val inside = a.roots.any { vm.path == it || vm.path.startsWith("$it/") || it == "/" }
-    LazyColumn(contentPadding = PaddingValues(6.dp, 4.dp, 6.dp, 24.dp)) {
+    LazyColumn(contentPadding = PaddingValues(6.dp, 12.dp, 6.dp, 24.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zpět") }

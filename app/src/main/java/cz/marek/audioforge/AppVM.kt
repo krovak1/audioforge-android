@@ -47,6 +47,10 @@ class AppVM(app: Application) : AndroidViewModel(app) {
 
     fun hasPermission() = ContextCompat.checkSelfPermission(App.ctx, PERMISSION) == PackageManager.PERMISSION_GRANTED
 
+    var tagFilter by mutableStateOf(prefs.int("id3", 0)); private set
+    fun pickTags(f: Int) { tagFilter = f; prefs.put("id3", f) }
+    fun sources() = mapOf(Track.LOCAL to "Telefon") + accounts.associate { it.id to it.name + if (it.user.isEmpty()) "" else " (${it.user})" }
+
     // --- Domů ---
     var homeFrom by mutableStateOf(prefs.str("home_from", "prefer")); private set
     fun pickHomeFrom(k: String) {
