@@ -1,0 +1,85 @@
+# Při každém nahrání: testy, APK a zkouška v emulátoru. Vydání: tag v*, nebo Actions → Run workflow.
+name: Release
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs: { ver: "${{ steps.v.outputs.ver }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+      - id: v
+        run: echo "ver=$(grep -m1 versionName app/build.gradle.kts | sed -E 's/.*"(.+)".*/\1/')" >> "$GITHUB_OUTPUT"
+      - name: Podpisový klíč
+        env: { KEY: "${{ secrets.KEYSTORE_BASE64 }}" }
+        run: if [ -n "$KEY" ]; then echo "$KEY" | base64 -d > "$RUNNER_TEMP/klic.jks"; echo "KEYSTORE_FILE=$RUNNER_TEMP/klic.jks" >> "$GITHUB_ENV"; fi
+      - name: Testy a sestavení
+        env: { KEYSTORE_PASSWORD: "${{ secrets.KEYSTORE_PASSWORD }}", KEY_ALIAS: "${{ secrets.KEY_ALIAS }}" }
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon testDebugUnitTest assembleRelease assembleDebug
+          mkdir -p dist; cp app/build/outputs/apk/release/app-release.apk "dist/AudioForge-${{ steps.v.outputs.ver }}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk debug.apk; ls -la dist
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: dist/*.apk }
+      - uses: actions/upload-artifact@v4
+        with: { name: debug, path: debug.apk, retention-days: 3 }
+
+  emulator:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { api: [34, 28] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: debug }
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Zkušební hudba a WebDAV server
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg >/dev/null
+          pip install -q wsgidav cheroot pillow
+          bash scripts/ci-hudba.sh
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash scripts/ci-emulator.sh ${{ matrix.api }}
+
+  release:
+    needs: [apk, emulator]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: out }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.apk.outputs.ver }}
+          target_commitish: ${{ github.sha }}
+          name: AudioForge ${{ needs.apk.outputs.ver }} pro Android
+          prerelease: ${{ startsWith(needs.apk.outputs.ver, '0.') }}
+          files: out/*.apk
+          body: |
+            Přehrávač hudby, cloudů a rádií pro Android 8 a novější. Stáhněte APK v telefonu a povolte instalaci z neznámých zdrojů.
+
+            Novinky jsou v [seznamu změn](https://github.com/krovak1/audioforge-android/blob/main/CHANGELOG.md).

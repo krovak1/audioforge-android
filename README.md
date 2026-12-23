@@ -1,0 +1,32 @@
+# AudioForge pro Android
+
+Přehrávač hudby, cloudů a internetových rádií pro Android 8 a novější. Mobilní verze [AudioForge](https://github.com/krovak1/audioforge) pro Linux a Windows.
+
+- **Jedna knihovna** z telefonu, pCloudu, OneDrivu a jakéhokoli WebDAVu (Nextcloud, NAS). Cloud se jen čte.
+- **Domů:** náhodné album, náhodný playlist, šest Daily Mixů, naposledy hrané a další řady, pět velikostí dlaždic.
+- **Offline:** album, playlist i celou složku jde stáhnout do telefonu.
+- **Rádia** celého světa, texty z LRCLIB, ekvalizér, spektrum, časovač vypnutí, šest motivů.
+- Oznámení, zamykací obrazovka, sluchátka a Bluetooth. Scrobblovat umí například Pano Scrobbler.
+
+## Instalace
+
+Stáhněte APK z [Releases](https://github.com/krovak1/audioforge-android/releases) a povolte instalaci z neznámých zdrojů.
+
+## Cloudy
+
+Karta Cloud → připojte účet, otevřete složku s hudbou a klepněte na **Přidat do knihovny**. pCloud nepustí přes WebDAV účty se zapnutým dvoufázovým ověřením. Hesla jsou uložená zašifrovaná a z telefonu neodejdou.
+
+## Sestavení
+
+`scripts/build-apk.sh` (Linux) nebo `scripts\build-apk.bat` (Windows). Na GitHubu se APK sestaví a vyzkouší v emulátoru při každém nahrání.
+
+**Podpisový klíč:** Android dovolí aktualizaci jen se stejným podpisem. Bez vlastního klíče má každé sestavení jiný a starou verzi je nutné odinstalovat. Vlastní klíč:
+
+```
+keytool -genkeypair -v -keystore audioforge.jks -alias audioforge -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 audioforge.jks
+```
+
+Výstup uložte v nastavení repozitáře (Secrets → Actions) jako `KEYSTORE_BASE64`, heslo jako `KEYSTORE_PASSWORD` a `KEY_ALIAS` = `audioforge`. Soubor `.jks` si zálohujte, do repozitáře nepatří.
+
+Licence GPL-3.0. Marek Chromý.

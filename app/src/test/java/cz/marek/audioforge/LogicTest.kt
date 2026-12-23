@@ -1,0 +1,161 @@
+package cz.marek.audioforge
+
+import java.io.ByteArrayOutputStream
+import kotlin.random.Random
+import org.junit.Test
+
+class LogicTest {
+    private fun eq(a: Any?, b: Any?) { if (a != b) throw AssertionError("čekáno <$b>, vyšlo <$a>") }
+    private fun yes(b: Boolean, m: String = "") { if (!b) throw AssertionError(m) }
+
+    private fun lib(): List<Track> {
+        val g = listOf("House", "Rock/Pop", "Trance", "Folk", "Jazz", "Metal", "Techno", "")
+        return (0 until 160).flatMap { a -> (1..8).map { n ->
+            Track("content://$a/$n", title = "Skladba $a-$n", artist = "Interpret ${a / 2}", album = "Album $a", dir = "/h/$a", duration = 200_000,
+                trackNo = 9 - n, year = "${1975 + a % 50}", genre = g[a % 8], mtime = a * 86_400_000L, last = if (a == 7) 9 else 0)
+        } } + Track("content://set", title = "Set", artist = "DJ", duration = 4_000_000, genre = "House")
+    }
+
+    @Test fun nazvy() {
+        eq(guess("02 - Olympic - Jasná zpráva.mp3"), Triple("Olympic", "Jasná zpráva", 2))
+        eq(guess("-1 - Rock This Party.mp3"), Triple("", "Rock This Party", 1))
+        eq(guess("99 Luftballons.mp3"), Triple("", "Luftballons", 99))
+        eq(guess("Skladba.flac"), Triple("", "Skladba", 0))
+        eq(fold("Žlutý KŮŇ"), "zluty kun")
+        eq(fmt(3_725_000), "1:02:05"); eq(fmt(65_900), "1:05")
+        eq(listOf(1, 3, 5).map { plural(it) }, listOf("1 skladba", "3 skladby", "5 skladeb"))
+        yes(isAudio("a.MP3") && !isAudio("a.jpg"))
+    }
+
+    @Test fun dailyMix() {
+        val all = lib()
+        // žánr, ve kterém je jediné album se spoustou hostů, není na mix
+        val teens = (0 until 60).map { Track("t$it", title = "T$it", artist = if (it % 2 == 0) "A*Teens" else "A*Teens feat. Host $it",
+            album = "Teen Spirit", genre = "Europop", plays = 20, duration = 200_000, year = "2001") }
+        val by = (all + teens).associateBy { it.id }
+        for (d in 0 until 60) {
+            val m = Home.makeDaily(all + teens, "2026-01-$d", 1_000_000_000_000)
+            eq(m.size, 6)
+            val ids = m.flatMap { it.ids }
+            eq(ids.size, ids.toSet().size)
+            yes("content://set" !in ids)
+            for (x in m) {
+                val l = x.ids.map { by.getValue(it) }
+                yes(l.size in 25..50, "délka ${l.size}")
+                yes(l.groupBy { Home.lead(it) }.values.maxOf { it.size } <= 3, "interpret")
+                yes(l.groupBy { it.album }.values.maxOf { it.size } <= 4, "album")
+                yes(l.zipWithNext().count { (a, b) -> Home.lead(a) == Home.lead(b) } <= 3, "za sebou")
+            }
+        }
+        eq(Home.makeDaily(all, "x", 5).map { it.ids }, Home.makeDaily(all, "x", 5).map { it.ids })
+        yes(Home.makeDaily(all, "x", 5).map { it.ids } != Home.makeDaily(all, "y", 5).map { it.ids })
+        yes(Home.makeDaily(teens, "x", 5).isNotEmpty(), "malá knihovna")
+        yes(Home.makeDaily(emptyList(), "x", 5).isEmpty())
+        eq(Home.lead(Track("a", artist = "A*Teens feat. Host")), "a*teens")
+    }
+
+    @Test fun domu() {
+        val all = lib()
+        val al = Home.albums(all)
+        eq(al.size, 160)
+        eq(al.first { it.title == "Album 3" }.tracks.map { it.trackNo }, (1..8).toList())
+        eq(Home.artists(all).size, 81)
+        val va = Home.albums(listOf(Track("1", artist = "A", album = "V", dir = "/v"), Track("2", artist = "B", album = "V", dir = "/v"),
+            Track("3", artist = "C", album = "V", dir = "/jine")))
+        eq(va.map { it.tracks.size }.sorted(), listOf(1, 2)); eq(va.maxBy { it.tracks.size }.sub, "Různí interpreti")
+        yes("rock" in Home.genres(all) && "pop" in Home.genres(all))
+        val saved = listOf(Tile("saved", "1", "Můj", "", all.take(5)))
+        var old: String? = null
+        repeat(200) {
+            val p = Home.randomPlaylist(all, saved, old)!!
+            yes(p.key != old, "Jiné nabídlo totéž"); old = p.key
+            val a = Home.randomAlbum(al, al[0].key)!!
+            yes(a.key != al[0].key)
+        }
+        val lay = Home.complete(listOf(Home.Sec("genre:folk", true), Home.Sec("daily", false), Home.Sec("neznámá", true)))
+        eq(lay.take(2).map { it.id }, listOf("genre:folk", "daily"))
+        val s = Home.shelves(all, saved, Home.makeDaily(all, "x", 5), setOf(all[0].id), Home.defaults(), 1, 100)
+        eq(s.map { it.id }, listOf("daily", "recent", "added", "random", "saved", "offline"))
+        eq(s[1].tiles.map { it.title }, listOf("Album 7")); eq(s[2].tiles[0].title, "Album 159")
+        eq(s.flatMap { x -> x.tiles.map { x.id + it.uid } }.let { it.size - it.toSet().size }, 0)
+        yes(Home.shelves(all, saved, emptyList(), emptySet(), Home.SECTIONS.map { Home.Sec(it.first, true) }, 1, 100).size > 6)
+        eq(Home.shelves(emptyList(), emptyList(), emptyList(), emptySet(), Home.defaults(), 1, 1).size, 0)
+        yes(Home.randomPlaylist(emptyList(), emptyList(), null) == null)
+    }
+
+    // --- ID3 ---
+    private class Mem(val d: ByteArray, var got: Long = 0) : Bytes {
+        override val size get() = d.size.toLong()
+        override fun read(pos: Long, len: Int): ByteArray {
+            if (pos >= d.size) return ByteArray(0)
+            return d.copyOfRange(pos.toInt(), minOf(d.size, pos.toInt() + len)).also { got += it.size }
+        }
+    }
+
+    private fun n4(n: Int, bits: Int) = ByteArray(4) { (n shr (bits * (3 - it)) and ((1 shl bits) - 1)).toByte() }
+    private fun frame(id: String, body: ByteArray, ver: Int) = id.toByteArray() + n4(body.size, if (ver == 4) 7 else 8) + ByteArray(2) + body
+    private fun tag(ver: Int, vararg f: ByteArray): ByteArray {
+        val b = f.fold(ByteArray(0)) { a, x -> a + x } + ByteArray(50)
+        return "ID3".toByteArray() + byteArrayOf(ver.toByte(), 0, 0) + n4(b.size, 7) + b
+    }
+
+    private fun mpeg(frames: Int, xing: Int): ByteArray {
+        val o = ByteArrayOutputStream()
+        repeat(frames) { i ->
+            val f = ByteArray(417)
+            f[0] = 0xFF.toByte(); f[1] = 0xFB.toByte(); f[2] = 0x90.toByte(); f[3] = 0x44
+            if (i == 0 && xing > 0) { "Xing".toByteArray().copyInto(f, 36); f[43] = 1; n4(xing, 8).copyInto(f, 44) }
+            o.write(f)
+        }
+        return o.toByteArray()
+    }
+
+    @Test fun id3() {
+        val jpg = byteArrayOf(-1, 0xD8.toByte(), -1, 0xE0.toByte()) + ByteArray(300_000) { 7 }
+        val pic = byteArrayOf(0) + "image/jpeg\u0000".toByteArray() + byteArrayOf(3) + "Obal\u0000".toByteArray() + jpg
+        for (ver in listOf(3, 4)) {
+            val m = Mem(tag(ver, frame("TIT2", byteArrayOf(1) + byteArrayOf(-1, -2) + "Žluťoučký".toByteArray(Charsets.UTF_16LE), ver),
+                frame("APIC", pic, ver), frame("TPE1", byteArrayOf(3) + "Kůň".toByteArray(), ver), frame("TCON", byteArrayOf(0) + "(17)".toByteArray(), ver),
+                frame("TRCK", byteArrayOf(0) + "3/12".toByteArray(), ver), frame(if (ver == 4) "TDRC" else "TYER", byteArrayOf(0) + "1999".toByteArray(), ver),
+                frame("USLT", byteArrayOf(3) + "ces\u0000slova\nzpívám".toByteArray(), ver),
+                frame("SYLT", byteArrayOf(3) + "ces".toByteArray() + byteArrayOf(2, 1) + "\u0000raz\u0000".toByteArray() + n4(500, 8) + "dva\u0000".toByteArray() + n4(1500, 8), ver),
+            ) + mpeg(40, 1000))
+            val t = Id3(m)
+            eq(listOf(t.title, t.artist, t.genre, t.trackNo, t.year, t.lyrics), listOf("Žluťoučký", "Kůň", "Rock", 3, "1999", "slova\nzpívám"))
+            eq(t.synced, listOf(Line(500, "raz"), Line(1500, "dva")))
+            yes(m.got < 5000, "kvůli značkám se nesmí stahovat obal: ${m.got}")
+            eq(t.duration(), 1000L * 1152 * 1000 / 44100)
+            eq(t.picture()!!.size, jpg.size)
+        }
+        val plain = Id3(Mem(mpeg(100, 0)))
+        eq(plain.title, ""); yes(plain.duration() in 2500..2700, "${plain.duration()}")
+        val v1 = ByteArray(128); "TAG".toByteArray().copyInto(v1); "Název".toByteArray(charset("windows-1250")).copyInto(v1, 3); v1[126] = 5; v1[127] = 3
+        Id3(Mem(mpeg(5, 0) + v1)).let { eq(listOf(it.title, it.trackNo, it.genre), listOf("Název", 5, "Dance")) }
+        // poškozené soubory nesmí shodit čtení
+        val rnd = Random(1)
+        val good = tag(3, frame("TIT2", byteArrayOf(0) + "abc".toByteArray(), 3), frame("APIC", pic.copyOf(900), 3), frame("USLT", byteArrayOf(1) + ByteArray(9) { 5 }, 3))
+        repeat(3000) {
+            val d = good.copyOf(rnd.nextInt(5, good.size)); repeat(6) { d[rnd.nextInt(if (it < 3) d.size else minOf(60, d.size))] = rnd.nextInt().toByte() }
+            Id3(Mem(d)).let { t -> t.duration(); t.picture(); t.trackNo; t.genre }
+        }
+        eq(Id3.genreName("(17)Prog"), "Prog"); eq(Id3.genreName("Hip-Hop"), "Hip-Hop")
+    }
+
+    @Test fun texty() {
+        eq(Lrc.parse("[ar:x]\n[offset:500]\n[00:03.50][00:01.5]opakuje <00:01.60>se\n[00:02:25]druhý\n[01:00]\n"),
+            listOf(Line(1000, "opakuje se"), Line(1750, "druhý"), Line(3000, "opakuje se"), Line(59500, "")))
+        eq(Lrc.parse("\n\nprvní\n\n[Refrén]\ndruhý\n").map { it.text }, listOf("první", "", "[Refrén]", "druhý"))
+        val l = Lyrics(Lrc.parse("[00:01.00]a\n[00:02.00]b"))
+        eq(listOf(0L, 1000L, 2500L).map { l.at(it) }, listOf(-1, 0, 1))
+        yes(Lrc.like("Jasná zpráva", "jasna zprava!") > .99 && Lrc.like("Jasná zpráva", "Okno mé lásky") < .4)
+        eq(Lrc.NOISE.replace("Song (Official Video)", ""), "Song"); eq(Lrc.NOISE.replace("Song - 2011 Remaster", ""), "Song")
+    }
+
+    @Test fun webdav() {
+        val x = """<?xml version="1.0"?><D:multistatus xmlns:D="DAV:"><D:response><D:href>/dav/Hudba/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>
+<D:response><D:href>/dav/Hudba/b%20%23%2B%C5%BE.mp3</D:href><D:propstat><D:prop><D:getcontentlength>12</D:getcontentlength><D:getlastmodified>Wed, 23 Dec 2026 10:00:00 GMT</D:getlastmodified><D:resourcetype/></D:prop></D:propstat></D:response>
+<D:response><D:href>https://srv.cz/dav/Hudba/Alba/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response></D:multistatus>"""
+        val l = DavXml.parse(x.toByteArray(), "/dav/", "/Hudba")
+        eq(l, listOf(Entry("Alba", "/Hudba/Alba", true), Entry("b #+ž.mp3", "/Hudba/b #+ž.mp3", false, 12, 1798020000000)))
+    }
+}
