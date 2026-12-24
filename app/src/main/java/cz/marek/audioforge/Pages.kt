@@ -242,6 +242,9 @@ fun SettingsScreen(vm: AppVM) {
                 }
                 Text("Konec skladby se překryje se začátkem další.", fontSize = 12.sp, color = Dim)
                 if (Engine.fadeSec > 0) Toggle("Prolínat i skladby z jednoho alba", Engine.fadeAlbums) { Engine.pickFadeAlbums(it) }
+                Sect("Konec playlistu")
+                Toggle("Po konci playlistu hrát dál", Engine.goOn) { Engine.pickGoOn(it) }
+                Text("Po Daily Mixu naváže další Daily Mix, po ostatních playlistech a albech podobná hudba.", fontSize = 12.sp, color = Dim)
                 Sect("Ekvalizér")
                 EqPanel()
                 CarPanel()

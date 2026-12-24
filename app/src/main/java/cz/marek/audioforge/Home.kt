@@ -294,6 +294,18 @@ object Home {
         return out.sortedBy { order.indexOf(it.first) }.map { it.second }
     }
 
+    /** Fronta skončila Daily Mixem: pořadí dalšího, ze kterého ještě nic nehrálo. Null: fronta není Daily Mix. */
+    fun nextMix(last: List<String>, mixes: List<List<String>>): Int? {
+        val end = last.takeLast(10)
+        val had = last.toSet()
+        for ((i, m) in mixes.withIndex()) {
+            val s = m.toSet()
+            if (s.isEmpty() || s.count { it in had } < .6 * s.size || end.count { it in s } < .9 * end.size) continue
+            return (1 until mixes.size).map { (i + it) % mixes.size }.firstOrNull { j -> mixes[j].toSet().let { x -> x.isNotEmpty() && x.count { it !in had } >= .5 * x.size } }
+        }
+        return null
+    }
+
     /** Téma mixu; [style] je skupina, do které patří i užší žánr. */
     class Theme(val style: String, val name: String, val tracks: List<Track>)
 

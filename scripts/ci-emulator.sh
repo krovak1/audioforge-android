@@ -165,6 +165,13 @@ adb shell am start -n $PKG/.MainActivity --ez widget true --es auto AA:BB >/dev/
 adb shell input keyevent 4; sleep 1; adb shell input keyevent 3; sleep 1; adb shell am force-stop $PKG; sleep 2
 hraj flow; sleep 12; plays "widget Proud"; crash "widget Proud"
 hraj mix; sleep 12; plays "widget Daily Mix"; crash "widget Daily Mix"; front "Widget"
+# konec fronty: po Daily Mixu další, po albu podobná hudba
+adb shell am start -n $PKG/.MainActivity --ez posledni true >/dev/null; sleep 7; grep 'Pokračuje:' shots/zaznam.txt | tail -1
+grep 'Pokračuje: Daily Mix 2, skladeb [0-9]*, další true' shots/zaznam.txt >/dev/null || fail "Po Daily Mixu 1 nenavázal Daily Mix 2" ""
+A=$(popis); adb shell input keyevent 87; sleep 5; plays "další Daily Mix"; [ "$A" != "$(popis)" ] || fail "Po konci mixu se nic nezměnilo" "$A"
+adb shell am start -n $PKG/.MainActivity --es hledat '"deska 9"' --ei tab 1 >/dev/null; sleep 4; ui 28; tap "Umělec 9 · 2019" 28; sleep 3; ui 28; tap "Přehrát" 28; sleep 5
+adb shell am start -n $PKG/.MainActivity --ez posledni true >/dev/null; sleep 7; grep 'Pokračuje:' shots/zaznam.txt | tail -1
+grep 'Pokračuje: podobná hudba, skladeb [0-9]*, další true' shots/zaznam.txt >/dev/null || fail "Po albu nenavázala podobná hudba" ""; crash "konec fronty"; adb shell input keyevent 3; sleep 1
 hraj radio; sleep 12; plays "widget rádio"; crash "widget rádio"
 adb shell am force-stop $PKG; sleep 2; adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 7; adb shell input keyevent 3; sleep 2
 adb shell am broadcast -n $PKG/.CarReceiver -a cz.marek.audioforge.ZKOUSKA --es adresa CC:DD >/dev/null; sleep 6

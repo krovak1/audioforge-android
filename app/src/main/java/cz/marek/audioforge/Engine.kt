@@ -409,13 +409,41 @@ object Engine {
     /** Když ve frontě Proudu dochází skladby, přidají se další a dávno zahrané se zahodí. */
     private fun fill() {
         val p = player
-        if (!flow || filling?.isActive == true || p.mediaItemCount - p.currentMediaItemIndex > 6) return
+        if (!flow) return goOn()
+        if (filling?.isActive == true || p.mediaItemCount - p.currentMediaItemIndex > 6) return
         filling = main.launch {
             val more = Quick.stream(queue, 15)
             if (!flow || more.isEmpty()) return@launch
             val q = player              // mezitím se mohl při prolínání vyměnit
             q.addMediaItems(more.map(::item))
             if (q.currentMediaItemIndex > 60) q.removeMediaItems(0, q.currentMediaItemIndex - 40)
+        }
+    }
+
+    /** Po konci playlistu hrát dál. */
+    var goOn by mutableStateOf(App.prefs.bool("go_on", true)); private set
+    fun pickGoOn(x: Boolean) { goOn = x; prefs.put("go_on", x); if (x) fill() }
+
+    /** Hraje poslední skladba fronty: připravit, co bude dál. Další Daily Mix, nebo hudbu v podobném stylu. */
+    private fun goOn() {
+        val p = player
+        fun last() = !flow && player.repeatMode == Player.REPEAT_MODE_OFF && player.mediaItemCount > 0 && !player.hasNextMediaItem()
+        if (!goOn || !last() || filling?.isActive == true || p.currentMediaItem?.let(::track)?.live != false) return
+        filling = main.launch {
+            val now = p.currentMediaItem?.mediaId
+            val (mix, more) = Quick.follow(queue)
+            val q = player              // mezitím se mohl při prolínání vyměnit
+            if (q.currentMediaItem?.mediaId != now || !last()) { filling = null; return@launch fill() }
+            if (more.isEmpty()) return@launch
+            // při náhodném pořadí patří nové skladby až za ty, co už hrály
+            val order = ArrayList<Int>()
+            var k = q.currentTimeline.getFirstWindowIndex(true)
+            while (k != C.INDEX_UNSET && order.size < q.mediaItemCount) { order += k; k = q.currentTimeline.getNextWindowIndex(k, Player.REPEAT_MODE_OFF, true) }
+            val n = q.mediaItemCount
+            q.addMediaItems(more.map(::item))
+            if (order.size == n && q.mediaItemCount == n + more.size) q.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder((order + (n until n + more.size).shuffled()).toIntArray(), System.nanoTime()))
+            message = if (mix.isEmpty()) "Playlist končí, dál bude hrát podobná hudba" else "Dál bude hrát $mix"
+            Log.i("AudioForge", "Pokračuje: ${mix.ifEmpty { "podobná hudba" }}, skladeb ${more.size}, další ${q.hasNextMediaItem()}")
         }
     }
 
@@ -469,7 +497,7 @@ object Engine {
     fun remove(i: Int) = player.removeMediaItem(i)
     fun move(a: Int, b: Int) { if (b in 0 until player.mediaItemCount) player.moveMediaItem(a, b) }
     fun clear() { flowing(false); player.stop(); player.clearMediaItems(); save() }
-    fun toggleShuffle() { player.shuffleModeEnabled = !player.shuffleModeEnabled; save() }
+    fun toggleShuffle() { player.shuffleModeEnabled = !player.shuffleModeEnabled; save(); fill() }
     fun cycleRepeat() {
         player.repeatMode = when (player.repeatMode) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
@@ -477,6 +505,7 @@ object Engine {
             else -> Player.REPEAT_MODE_OFF
         }
         save()
+        fill()
     }
 
     fun sleep(min: Int) {

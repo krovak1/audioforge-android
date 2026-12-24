@@ -65,6 +65,20 @@ object Quick {
         }
     }
 
+    /** Co hrát, když fronta dojde: po Daily Mixu další Daily Mix, jinak hudba ve stylu toho, co hrálo naposledy. (název mixu, skladby) */
+    suspend fun follow(last: List<Track>): Pair<String, List<Track>> {
+        ready()
+        val all = Library.all
+        val by = Library.by
+        val mix = withContext(Dispatchers.Default) {
+            val today = LocalDate.now().toString()
+            val ms = daily(Home.source(all, prefs.str("home_from", "prefer"), today), today)
+            val had = last.mapTo(HashSet()) { it.id }
+            Home.nextMix(last.map { it.id }, ms.map { it.ids })?.let { i -> "Daily Mix ${i + 1}" to ms[i].ids.filter { it !in had }.mapNotNull { by[it] } }
+        }
+        return mix?.takeIf { it.second.isNotEmpty() } ?: ("" to stream(last, 15))
+    }
+
     /** Pustí Proud od začátku. */
     suspend fun flow(): Boolean {
         val l = stream(emptyList(), 25)

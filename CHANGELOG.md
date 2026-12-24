@@ -1,5 +1,9 @@
 # Změny
 
+## 1.5.1
+
+- Hudba po konci playlistu neskončí: po Daily Mixu 1 naváže Daily Mix 2 a tak dál, po albu nebo jiném playlistu hudba ve stylu toho, co hrálo naposledy. V Nastavení jde vypnout, při opakování se nic nepřidává.
+
 ## 1.5.0
 
 - Srdíčko u hrající skladby: vaše vlastní oblíbené, přes připojený cloud společné s AudioForge pro počítač. Najdete je v Playlistech a na Domů, na Last.fm se neposílají.

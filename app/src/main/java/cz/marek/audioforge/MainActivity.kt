@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
         }
         if (BuildConfig.DEBUG) i?.getIntExtra("konec", 0)?.takeIf { it > 0 }?.let { Engine.seek(Engine.duration - it * 1000L) }
         if (BuildConfig.DEBUG) i?.getStringExtra("historie")?.let { k -> Clouds.all().firstOrNull { it.type == k }?.let { vm.pickHistory(it) {} } }
+        if (BuildConfig.DEBUG && i?.getBooleanExtra("posledni", false) == true) Engine.jump(Engine.queue.size - 1)
         if (BuildConfig.DEBUG && i?.getBooleanExtra("fronta", false) == true) Widgets.main.launch { Share.pullQueue(true) }
         if (BuildConfig.DEBUG && i?.getBooleanExtra("sync", false) == true) History.sync(true)
         if (BuildConfig.DEBUG) i?.getStringExtra("auto")?.let { Car.choose(it, true) }

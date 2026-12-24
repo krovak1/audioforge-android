@@ -124,6 +124,10 @@ class LogicTest {
     }
 
     @Test fun sdilene() {
+        val (ma, mb, mc) = listOf("a", "b", "c").map { k -> List(12) { "$k$it" } }
+        val ms = listOf(ma, mb, mc)
+        eq(listOf(ma, ma.reversed(), ma + mb, mb + mc, ma.take(1), ma + listOf("x", "y"), listOf("x"), ma + mb + mc, emptyList()).map { Home.nextMix(it, ms) },
+            listOf(1, 1, 2, 0, null, null, null, null, null))
         val one = Ref("Já", "A", "", 100, "", "H/K/D/a.mp3")
         val raw = Ref("", "a", "", 100, "", "K/D/a.mp3")
         fun favs(vararg m: Shared.Favs) = Shared.Favs(Shared.joinFavs(m.map { it.songs }))
