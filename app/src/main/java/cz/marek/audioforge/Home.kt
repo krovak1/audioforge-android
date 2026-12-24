@@ -172,7 +172,8 @@ object Home {
      * Proud: hudba podle posluchače, která nekončí. Vychází z oblíbených interpretů a žánrů, nedávno hrané odloží,
      * přeskakované ubere a každou čtvrtou skladbu vybere z těch, které ještě nehrály. [last] = konec fronty, [skips] = přeskočení podle interpreta.
      */
-    fun stream(all: List<Track>, last: List<Track>, skips: Map<String, Double>, n: Int, rng: Random, now: Long): List<Track> {
+    fun stream(all: List<Track>, last: List<Track>, skips: Map<String, Double>, n: Int, rng: Random, now: Long,
+               /** Držet styl konce fronty pořád (pokračování po konci playlistu). */ keep: Boolean = false): List<Track> {
         val pool = songs(all)
         val who = HashMap<String, Int>()
         val style = HashMap<String, Int>()
@@ -198,12 +199,13 @@ object Home {
             val disc = out.takeLast(8).mapTo(HashSet()) { fold(it.album) }.apply { remove("") }
             // styl se drží několik skladeb za sebou a pak se plynule vymění
             val tail = out.lastOrNull()
-            val now0 = tail?.let { st[it.id] }.orEmpty()
-            val run = if (now0.isEmpty()) 0 else out.takeLastWhile { st[it.id] == now0 }.size
+            // skladba mimo výběr (jiná kopie, bez značek) má styl aspoň podle žánru
+            val now0 = (if (keep && skip > 0) out[skip - 1] else tail)?.let { x -> st[x.id].orEmpty().ifEmpty { style(x.genre) } }.orEmpty()
+            val run = if (keep || now0.isEmpty()) 0 else out.takeLastWhile { st[it.id] == now0 }.size
             val y = tail?.year?.toIntOrNull()
             fun near(t: Track): Double {
                 val same = now0.isEmpty() || st[t.id] == now0
-                val a = if (now0.isEmpty()) 1.0 else if (run >= 6) (if (same) .02 else 1.0) else if (same) 1.0 else .02
+                val a = if (now0.isEmpty()) 1.0 else if (run >= 6) (if (same) .02 else 1.0) else if (same) 1.0 else if (keep) .0005 else .02
                 val z = t.year.toIntOrNull()
                 return a * if (y != null && z != null && kotlin.math.abs(y - z) > 10) .5 else 1.0
             }

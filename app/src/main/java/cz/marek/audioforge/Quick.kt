@@ -55,13 +55,13 @@ object Quick {
         prefs.put("proud_skip", JSONObject(m as Map<*, *>).toString())
     }
 
-    suspend fun stream(last: List<Track>, n: Int): List<Track> {
+    suspend fun stream(last: List<Track>, n: Int, keep: Boolean = false): List<Track> {
         ready()
         val all = Library.all
         val s = HashMap(skips())
         return withContext(Dispatchers.Default) {
             val use = Home.source(all, prefs.str("home_from", "prefer"), LocalDate.now().toString())
-            Home.stream(use, last, s, n, kotlin.random.Random.Default, System.currentTimeMillis())
+            Home.stream(use, last, s, n, kotlin.random.Random.Default, System.currentTimeMillis(), keep)
         }
     }
 
@@ -76,7 +76,7 @@ object Quick {
             val had = last.mapTo(HashSet()) { it.id }
             Home.nextMix(last.map { it.id }, ms.map { it.ids })?.let { i -> "Daily Mix ${i + 1}" to ms[i].ids.filter { it !in had }.mapNotNull { by[it] } }
         }
-        return mix?.takeIf { it.second.isNotEmpty() } ?: ("" to stream(last, 15))
+        return mix?.takeIf { it.second.isNotEmpty() } ?: ("" to stream(last, 15, true))
     }
 
     /** Pustí Proud od začátku. */

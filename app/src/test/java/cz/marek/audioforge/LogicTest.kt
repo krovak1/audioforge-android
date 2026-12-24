@@ -119,6 +119,10 @@ class LogicTest {
         val less = (1..10).sumOf { r -> Home.stream(l, emptyList(), mapOf("a0" to 6.0), 40, Random(r), now).count { it.artist == "A0" } }
         val norm = (1..10).sumOf { r -> Home.stream(l, emptyList(), emptyMap(), 40, Random(r), now).count { it.artist == "A0" } }
         yes(less * 2 < norm, "přeskakovaný ubývá $less < $norm")
+        // po celém albu jednoho stylu se styl drží, i když skladba z fronty ve výběru není
+        val al = l.filter { it.artist == "A40" }
+        for (r in 1..20) for (end in listOf(al, al.map { it.copy(id = "x" + it.id) }))
+            yes(Home.stream(l, end, emptyMap(), 15, Random(r), now, true).let { x -> x.size == 15 && x.count { it.genre == "Pop" } >= 13 }, "pokračování drží styl")
         eq(Home.stream(l.take(3), emptyList(), emptyMap(), 20, Random(1), now).size, 3)
         yes(Home.stream(emptyList(), emptyList(), emptyMap(), 20, Random(1), now).isEmpty())
     }
