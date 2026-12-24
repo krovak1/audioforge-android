@@ -2,7 +2,7 @@
 
 ## 1.2.2
 
-- Pokračovat z počítače je teď malá ikonka v horní liště vedle hledání, takže je po ruce na všech kartách a nezabírá místo na Domů.
+- Pokračovat z počítače je teď malá ikonka play v horní liště vedle nastavení, takže je po ruce na všech kartách a nezabírá místo na Domů.
 
 ## 1.2.1
 

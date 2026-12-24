@@ -243,7 +243,6 @@ fun MainPane(vm: AppVM) {
                 val small = Modifier.size(if (wide < 400) 42.dp else 46.dp)
                 // na úzkém displeji mají ikony přednost před názvem
                 if (wide < 350) Spacer(Modifier.weight(1f)) else Text("AudioForge", fontWeight = FontWeight.Bold, fontSize = if (wide < 400) 15.sp else 19.sp, letterSpacing = 0.sp, softWrap = false, maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.weight(1f).padding(start = if (wide < 400) 7.dp else 10.dp))
-                ResumeButton(small)
                 IconButton(onClick = { search = true }, small) { Icon(Icons.Default.Search, "Hledat", tint = Dim) }
                 Box {
                     IconButton(onClick = { viewMenu = true }, small) { Icon(viewIcon(vm.view), "Velikost", tint = Dim) }
@@ -262,6 +261,7 @@ fun MainPane(vm: AppVM) {
                 IconButton(onClick = { if (Library.scanning) Library.cancel() else Library.scan(vm.allowed) }, small) {
                     if (Library.scanning) Icon(Icons.Default.Stop, "Zastavit", tint = Accent) else Icon(Icons.Default.Refresh, "Aktualizovat knihovnu", tint = Dim)
                 }
+                ResumeButton(small)
                 IconButton(onClick = { vm.settingsOpen = true }, small) { Icon(Icons.Default.Settings, "Nastavení", tint = Dim) }
             }
         }
@@ -339,7 +339,7 @@ fun HomeTab(vm: AppVM) {
 fun ResumeButton(modifier: Modifier) {
     IconButton(onClick = { Share.resume() }, modifier, enabled = !Share.busy) {
         if (Share.busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        else Icon(Icons.Default.Computer, if (Share.offer?.pc != false) "Pokračovat z počítače" else "Pokračovat z jiného zařízení", tint = Dim)
+        else Icon(Icons.Default.PlayArrow, if (Share.offer?.pc != false) "Pokračovat z počítače" else "Pokračovat z jiného zařízení", tint = Dim)
     }
 }
 
