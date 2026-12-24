@@ -27,7 +27,7 @@ object Home {
 
     // id, název, výchozí zapnuto
     val SECTIONS = listOf(
-        Triple("daily", "Daily Mix", true), Triple("recent", "Naposledy hrané", true), Triple("added", "Nově přidaná alba", true),
+        Triple("daily", "Daily Mix", true), Triple("best", "Best of", true), Triple("recent", "Naposledy hrané", true), Triple("added", "Nově přidaná alba", true),
         Triple("random", "Náhodný výběr alb", true), Triple("saved", "Moje playlisty", true),
         Triple("offline", "Stažené do telefonu", true), Triple("top_genres", "Nejčastější žánry (4 řady)", false),
         Triple("top", "Nejhranější skladby", false), Triple("forgotten", "Dlouho nehrané", false), Triple("decades", "Desetiletí", false),
@@ -382,7 +382,7 @@ object Home {
     }
 
     fun shelves(all: List<Track>, saved: List<Tile>, daily: List<Mix>, offline: Set<String>, lay: List<Sec>, seed: Long, now: Long,
-                /** Pro řady podle poslechu: tam rozhoduje, co hrálo, ne odkud. */ heard: List<Track> = all): List<Shelf> {
+                /** Pro řady podle poslechu: tam rozhoduje, co hrálo, ne odkud. */ heard: List<Track> = all, best: List<Tile> = emptyList()): List<Shelf> {
         val rng = Random(seed)
         val als by lazy { albums(all) }
         val told = tagFilter(heard, 1)
@@ -404,6 +404,7 @@ object Home {
                 "added" -> als.sortedWith(compareByDescending<Tile> { a -> a.tracks.maxOf { it.added } / DAY }
                     .thenByDescending { a -> a.tracks.maxOf { it.mtime } }).take(20)
                 "random" -> als.filter { it.tracks.size >= 4 }.ifEmpty { als }.sortedBy { it.key }.shuffled(rng).take(20)
+                "best" -> best
                 "saved" -> saved
                 "offline" -> albums(heard.filter { it.id in offline }).ifEmpty { heard.filter { it.id in offline }.take(20).map(::song) }
                 "top" -> told.filter { it.plays > 0 }.sortedByDescending { it.plays }.take(20).map(::song)

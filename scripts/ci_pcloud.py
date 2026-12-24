@@ -1,4 +1,5 @@
 """Náhrada pCloudu pro zkoušku v emulátoru: API nad složkou /tmp/cloud. /expire zneplatní vydané odkazy (jako změna IP adresy)."""
+import email
 import json
 import os
 import re
@@ -29,8 +30,17 @@ class H(BaseHTTPRequestHandler):
         self.send(200, json.dumps(o).encode())
 
     def do_POST(self):
-        q = parse_qs(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode())
-        q = {k: v[0] for k, v in q.items()}
+        body, up = self.rfile.read(int(self.headers.get("Content-Length") or 0)), None
+        if "multipart" in (self.headers.get("Content-Type") or ""):
+            m = email.message_from_bytes(b"Content-Type: " + self.headers["Content-Type"].encode() + b"\r\n\r\n" + body)
+            q = {}
+            for x in m.get_payload():
+                if x.get_filename():
+                    up = x.get_filename(), x.get_payload(decode=True)
+                else:
+                    q[x.get_param("name", header="Content-Disposition")] = x.get_payload(decode=True).decode()
+        else:
+            q = {k: v[0] for k, v in parse_qs(body.decode()).items()}
         if q.get("access_token") != TOKEN:
             return self.js(result=2094, error="Invalid 'access_token' provided.")
         m, p = self.path.strip("/"), q.get("path", "/")
@@ -38,6 +48,13 @@ class H(BaseHTTPRequestHandler):
         print(m, p, flush=True)
         if m == "userinfo":
             return self.js(result=0, email="zkouska@example.com")
+        if m == "createfolderifnotexists":
+            os.makedirs(full, exist_ok=True)
+            return self.js(result=0)
+        if m == "uploadfile":
+            with open(f"{full}/{up[0]}", "wb") as f:
+                f.write(up[1])
+            return self.js(result=0)
         if m == "listfolder":
             if not os.path.isdir(full):
                 return self.js(result=2005, error="Directory does not exist.")

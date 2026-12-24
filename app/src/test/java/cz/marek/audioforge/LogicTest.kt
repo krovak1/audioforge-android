@@ -123,6 +123,22 @@ class LogicTest {
         yes(Home.stream(emptyList(), emptyList(), emptyMap(), 20, Random(1), now).isEmpty())
     }
 
+    @Test fun prehledy() {
+        val l = lib()
+        fun s(t: Track, n: Int) = Best.Song(t.artist, t.title, t.album, n, n * 200L)
+        val a = l.filter { it.bare.not() && it.artist.isNotEmpty() }.take(30)
+        val data = mapOf("2026-12" to a.take(10).mapIndexed { i, t -> s(t, 20 - i) } + s(a[3], 50).copy(title = a[3].title.uppercase()),
+            "2026-11" to a.drop(10).take(10).map { s(it, 2) }, "2027-01" to a.drop(20).take(6).map { s(it, 1) }, "2026-10" to a.take(3).map { s(it, 9) })
+        eq(Best.periods(data.keys, "2027-01"), listOf("2027-01", "2026", "2026-12", "2026-11", "2026-10"))
+        val r = Best.recaps(data, l, "2027-01")
+        eq(r.map { it.title }, listOf("Leden 2027 zatím", "Best of 2026", "Best of prosinec 2026", "Best of listopad 2026"))      // říjen má málo skladeb
+        eq(r[2].songs[0].first.id, a[3].id); eq(r[2].songs[0].second, 67); eq(r[2].songs.size, 10)       // dvě zařízení se sečtou
+        eq(r[1].plays, r[2].plays + r[3].plays + 27); eq(r[1].sec, r[1].plays * 200L)
+        yes(r.all { x -> x.songs.map { it.second }.zipWithNext().all { (p, q) -> p >= q } }, "pořadí")
+        eq(Best.time(43_500), "12 h 5 min"); eq(Best.recaps(emptyMap(), l, "2027-01").size, 0)
+        eq(Best.key("ABBA feat. Host", "Název Č"), Best.key("Abba", "nazev c"))
+    }
+
     @Test fun zdroj() {
         val phone = lib()
         val cloud = lib().map { it.copy(id = "dav://a/" + it.id, src = "a") }.filter { it.album.isNotEmpty() }

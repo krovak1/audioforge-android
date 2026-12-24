@@ -31,3 +31,10 @@ nohup wsgidav --config /tmp/dav.yaml > /tmp/dav.log 2>&1 &
 sleep 4
 curl -s -o /dev/null -w 'WebDAV %{http_code}\n' -u 'marek:tajne heslo' -X PROPFIND -H 'Depth: 1' http://127.0.0.1:8088/dav/Hudba/
 nohup python3 scripts/ci_pcloud.py > /tmp/pcloud.log 2>&1 &
+# historie poslechu, jako by ji minulý měsíc uložil počítač
+mkdir -p /tmp/cloud/AudioForge; python3 - <<'P'
+import datetime, json
+d = datetime.date.today().replace(day=1) - datetime.timedelta(days=1)
+l = [[f"Umělec {a}", f"Skladba {n}", f"Deska {a}", 20 - n - (a - 5) * 5, 900] for a in (5, 6) for n in (1, 2, 3, 4)]
+open(f"/tmp/cloud/AudioForge/historie-pocitac1-{d.year}.json", "w").write(json.dumps({"v": 1, "device": "PC", "months": {f"{d:%Y-%m}": l}}))
+P

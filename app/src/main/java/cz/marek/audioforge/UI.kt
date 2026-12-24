@@ -81,7 +81,7 @@ fun TileCover(t: Tile, modifier: Modifier, corner: Dp = 12.dp, strip: Boolean = 
             for (r in 0..1) Row(Modifier.weight(1f)) { for (c in 0..1) Cover(t.covers[r * 2 + c], t.covers[r * 2 + c].album.ifEmpty { t.title }, Modifier.weight(1f).fillMaxHeight(), 0.dp) }
         } else if (t.kind == "artist") Cover(t.tracks.firstOrNull { it.album.isNotEmpty() } ?: t.tracks.firstOrNull(), t.title, Modifier.fillMaxSize(), 0.dp)
         else Cover(t.covers.firstOrNull(), t.title, Modifier.fillMaxSize(), 0.dp)
-        if (strip && t.kind == "mix") Text(t.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        if (strip && (t.kind == "mix" || t.kind == "best")) Text(t.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color.hsv(hue(t.title), .78f, .45f, .86f)).padding(horizontal = 8.dp, vertical = 5.dp))
     }
 }
@@ -529,7 +529,7 @@ fun Detail(vm: AppVM, start: Tile, top: Boolean = true) {
                         DropdownMenu(more, { more = false }) {
                             DropdownMenuItem({ Text("Přidat do fronty") }, { Engine.add(tracks); more = false })
                             DropdownMenuItem({ Text("Přidat do playlistu…") }, { vm.addTo = tracks; more = false })
-                            if (start.kind == "mix") DropdownMenuItem({ Text("Uložit jako playlist") }, { vm.newList(title, tracks); Engine.message = "Playlist „$title“ je uložený"; more = false })
+                            if (start.kind == "mix" || start.kind == "best") DropdownMenuItem({ Text("Uložit jako playlist") }, { vm.newList(title, tracks); Engine.message = "Playlist „$title“ je uložený"; more = false })
                             if (tracks.any { Library.offline[it.id] != null }) DropdownMenuItem({ Text("Smazat stažené") }, { Offline.remove(tracks); more = false })
                             if (saved != null) {
                                 DropdownMenuItem({ Text("Přejmenovat…") }, { rename = true; more = false })
@@ -558,6 +558,17 @@ fun Detail(vm: AppVM, start: Tile, top: Boolean = true) {
                 }
             }
         }
+        val recap = if (start.kind == "best") vm.recaps.firstOrNull { it.key == start.key } else null
+        if (recap != null) item(key = "prehled") {
+            Column(Modifier.fillMaxWidth().padding(8.dp, 0.dp, 8.dp, 10.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("Přehled poslechu", color = Accent, fontWeight = FontWeight.Bold)
+                Text(recap.info, fontSize = 13.sp)
+                if (recap.style.isNotEmpty()) Text("Nejčastější styl: ${recap.style}", fontSize = 13.sp, color = Dim)
+                recap.artists.forEachIndexed { i, (a, n) ->
+                    Row { Text("${i + 1}.  $a", Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("$n×", fontSize = 13.sp, color = Dim) }
+                }
+            }
+        }
         if (albums.isNotEmpty()) item(key = "alba") { Shelf(vm, Home.Shelf("alba", "Alba", albums)) {} }
         if (sub != null) items(sub.first, key = { it.uid }) { f ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).combinedClickable(onLongClick = { menuTile(vm, f) }) { openTile(vm, f) }.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -571,7 +582,7 @@ fun Detail(vm: AppVM, start: Tile, top: Boolean = true) {
         }
         itemsIndexed(rows, key = { i, t -> "$i|${t.id}" }) { i, t ->
             val al = start.kind == "album"
-            TrackRow(vm, t, if (al) "${t.trackNo.takeIf { it > 0 } ?: (i + 1)}" else "", !al, trailing = if (saved == null) null else ({
+            TrackRow(vm, t, if (al) "${t.trackNo.takeIf { it > 0 } ?: (i + 1)}" else if (start.kind == "best") "${i + 1}" else "", !al, trailing = if (saved == null) null else ({
                 var m by remember { mutableStateOf(false) }
                 Box {
                     IconButton(onClick = { m = true }, Modifier.size(38.dp)) { Icon(Icons.Default.MoreVert, "Nabídka", tint = Dim, modifier = Modifier.size(20.dp)) }
@@ -593,7 +604,7 @@ fun Detail(vm: AppVM, start: Tile, top: Boolean = true) {
 @Composable
 fun PlaylistsTab(vm: AppVM) {
     var new by remember { mutableStateOf(false) }
-    TileGrid(vm, vm.savedTiles(), "Zatím tu není žádný playlist. Vytvořte ho tlačítkem nahoře, nebo dlouze podržte skladbu či album.") {
+    TileGrid(vm, vm.bestTiles + vm.savedTiles(), "Zatím tu není žádný playlist. Vytvořte ho tlačítkem nahoře, nebo dlouze podržte skladbu či album.") {
         OutlinedButton(onClick = { new = true }) { Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Text(" Nový playlist") }
     }
     if (new) NameDialog("Nový playlist", "", { new = false }) { vm.newList(it, emptyList()); new = false }

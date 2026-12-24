@@ -111,6 +111,16 @@ for _ in $(seq 20); do [ "$(zaz 'Prolínání začalo')" -gt "$n" ] && break; sl
 adb shell input keyevent 127; sleep 2; stav | grep -qE 'PAUSED|state=2' || fail "Prolínání: pauza nezabrala" "$(stav)"
 adb shell input keyevent 126; sleep 3; plays "po pauze v prolínání"; popis | grep -q "Skladba 3" || fail "Prolínání: po pauze hraje něco jiného" "$(popis)"
 adb shell input keyevent 88; sleep 4; plays "předchozí po prolnutí"; crash "pauza v prolínání"
+# společná historie: přes WebDAV i pCloud nahrát svou, stáhnout tu z počítače a složit Best of
+M=$(python3 -c "import datetime as d; x=d.date.today().replace(day=1)-d.timedelta(days=1); print('Best of', 'leden únor březen duben květen červen červenec srpen září říjen listopad prosinec'.split()[x.month-1], x.year)")
+for t in webdav pcloud; do
+  rm -f $(ls /tmp/cloud/AudioForge/*.json | grep -v pocitac1)
+  adb shell am start -n $PKG/.MainActivity --ei tab 2 --es historie $t >/dev/null; sleep 8
+  F=$(ls /tmp/cloud/AudioForge/*.json | grep -v pocitac1 | head -1); [ -n "$F" ] || { fail "Historie ($t) se nenahrála" "$(ls /tmp/cloud/AudioForge)"; continue; }
+  echo "HISTORIE $t: $(head -c 400 "$F")"; python3 -c "import json,sys; m=json.load(open(sys.argv[1]))['months']; assert sum(len(x) for x in m.values())>0" "$F" || fail "Historie ($t) je prázdná" ""
+  shot "23-playlisty-$t"; has "23-playlisty-$t" "$M"; crash "historie $t"
+done
+tap "$M" 23-playlisty-pcloud; sleep 3; shot 24-prehled; has 24-prehled "Přehled poslechu"; has 24-prehled "Umělec 5"
 # widget: spuštění bez otevření aplikace, i když vůbec neběží; pak auto
 front() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -q "$PKG" && fail "$1 otevřel aplikaci" ""; true; }
 hraj() { adb shell am start-foreground-service -n $PKG/.PlaybackService -a cz.marek.audioforge.HRAJ --es co "$1" >/dev/null; }
@@ -143,7 +153,7 @@ Q
 [ -n "$X" ] && adb shell input tap $X || fail "Rádia: žádná stanice" ""; sleep 14; plays "rádio"; adb shell am start -n $PKG/.MainActivity --ez player true >/dev/null; sleep 3; shot 17-radio
 go 0 "" 2; ui 18; tap "Nastavení" 18; sleep 3; shot 18-nastaveni; crash "nastavení"; has 18-nastaveni "Hlavně cloud"
 adb shell input swipe 160 500 160 330 400; sleep 2; shot 18-prolinani; has 18-prolinani "Prolínání skladeb"
-adb shell input swipe 160 500 160 100 400; sleep 1; adb shell input swipe 160 500 160 100 400; sleep 2; shot 18-auto; has 18-auto "Přidat 4×1"
+adb shell input swipe 160 500 160 100 400; sleep 1; adb shell input swipe 160 500 160 100 400; sleep 2; shot 18-auto; has 18-auto "Měsíční a roční přehled"
 # po zavření si pamatuje frontu a knihovnu
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity; sleep 8; crash "nové spuštění"; shot 19-znovu; has 19-znovu "Daily Mix"
 exit $FAILED

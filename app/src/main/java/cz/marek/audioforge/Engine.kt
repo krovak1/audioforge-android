@@ -145,7 +145,16 @@ object Engine {
         override fun onPlaybackSuppressionReasonChanged(reason: Int) { if (reason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) endFade() }
     }
 
+    // skutečná doba poslechu do měsíčního přehledu
+    private var heard = 0L
+    private var heardAt = 0L
+    private var noted: Track? = null
+    private var notedMs = 0L
+
     private fun fresh() {
+        noted?.let { if (heard > notedMs) History.more(it, heard - notedMs) }
+        noted = null
+        heard = 0
         counted = null
         onAir = null
         art()
@@ -311,11 +320,17 @@ object Engine {
         val t = current
         position = p.currentPosition
         duration = p.duration.takeIf { it != C.TIME_UNSET } ?: t?.duration ?: 0
+        val now = SystemClock.elapsedRealtime()
+        if (p.isPlaying && t != null && !t.live) heard += (now - heardAt).coerceIn(0, 1000)
+        heardAt = now
         // započítá se jako na Last.fm: polovina skladby nebo čtyři minuty
         if (p.isPlaying && t != null && !t.live && counted != t.id && duration > 30_000 && position > minOf(duration / 2, 240_000)) {
             counted = t.id
             if (flow) Quick.skipped(t, -.5)
             App.scope.launch(Dispatchers.IO) { App.db.played(t.id); Library.load() }
+            History.played(t, heard)
+            noted = t
+            notedMs = heard
         }
         if (p.isPlaying && position / 1000 % 15 == 0L) save()
     }

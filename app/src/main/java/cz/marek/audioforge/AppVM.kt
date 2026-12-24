@@ -98,15 +98,21 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         building = viewModelScope.launch {
             val r = withContext(Dispatchers.Default) {
                 val use = Home.source(all, from, today)
-                val s = Home.shelves(use, saved, Quick.daily(use, today), off, layout, seed, System.currentTimeMillis(), heard(all))
+                val best = Best.recaps(History.data(), all, History.month())
+                val tiles = best.map { r -> r.songs.map { it.first }.let { l -> Tile("best", r.key, r.title, r.info, l, Home.mosaic(l)) } }
+                val s = Home.shelves(use, saved, Quick.daily(use, today), off, layout, seed, System.currentTimeMillis(), heard(all), tiles)
                 val have = use.mapTo(HashSet()) { it.id }
                 val grown = use.size > picked * GROWN
                 if (grown) picked = use.size
                 val a = album?.takeIf { !grown }?.takeIf { x -> x.tracks.any { it.id in have } } ?: Home.randomAlbum(Home.albums(use), null)
                 val p = playlist?.takeIf { !grown }?.takeIf { x -> x.tracks.any { it.id in have } } ?: Home.randomPlaylist(use, saved, null)
-                Triple(s, a, p)
+                Triple(s, a, p) to best
             }
-            shelves = r.first; album = r.second; playlist = r.third
+            recaps = r.second
+            r.first.let { shelves = it.first; album = it.second; playlist = it.third }
+            // nový měsíc nebo rok: jednou upozornit, že přehled vznikl
+            val fresh = recaps.firstOrNull { it.key != History.month() && it.key > prefs.str("best_seen") }
+            if (fresh != null) { prefs.put("best_seen", fresh.key.padEnd(7, '~')); Engine.message = "Je tu ${fresh.title}. Najdete ho na Domů a v Playlistech." }
         }
     }
 
@@ -225,7 +231,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) { runCatching {
                 val go = { u: String -> App.ui { open(u) } }
-                if (pcloud) Clouds.connectPcloud(go) { me != oneJob } else Clouds.connectOne(go) { me != oneJob }
+                if (pcloud) Clouds.connectPcloud(go) { me != oneJob } else Clouds.connectOne(null, go) { me != oneJob }
             } }
             if (me != oneJob) return@launch
             connecting = false
@@ -233,10 +239,29 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Společná historie poslechu. OneDrive potřebuje jednou povolit vlastní složku aplikace. */
+    fun pickHistory(a: Account?, open: (String) -> Unit) {
+        if (a == null || a.type != "onedrive" || a.write) return History.pick(a?.id.orEmpty())
+        val me = ++oneJob
+        connecting = true
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { Clouds.connectOne(a, { u -> App.ui { open(u) } }) { me != oneJob } } }
+            if (me != oneJob) return@launch
+            connecting = false
+            accounts = Clouds.all()
+            r.onSuccess { History.pick(a.id) }.onFailure { e -> e.message?.takeIf { it.isNotEmpty() }?.let { Engine.message = it } }
+        }
+    }
+
+    // --- měsíční a roční přehledy ---
+    var recaps by mutableStateOf<List<Best.Recap>>(emptyList()); private set
+    val bestTiles get() = recaps.map { r -> Tile("best", r.key, r.title, r.info, r.songs.map { it.first }, Home.mosaic(r.songs.map { it.first })) }
+
     fun cancelOne() { oneJob++; connecting = false }
 
     fun removeAccount(a: Account) = viewModelScope.launch {
         openCloud(null)
+        if (History.account == a.id) History.pick("")
         withContext(Dispatchers.IO) {
             Library.cancel()
             Clouds.remove(a.id)
@@ -358,7 +383,8 @@ class AppVM(app: Application) : AndroidViewModel(app) {
                 Library.scan(allowed)
                 if (Library.offline.values.any { it.state == 0 }) Offline.start()
             }
-            launch { snapshotFlow { Triple(Library.all, Library.saved, Library.offline) }.collectLatest { delay(120); build() } }
+            History.sync()
+            launch { snapshotFlow { listOf(Library.all, Library.saved, Library.offline, History.version) }.collectLatest { delay(120); build() } }
             launch { while (true) { delay(30_000); if (day.isNotEmpty() && day != LocalDate.now().toString()) build() } }
         }
     }

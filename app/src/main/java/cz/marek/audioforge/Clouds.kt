@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit
 import okhttp3.Credentials
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -23,13 +24,14 @@ import okhttp3.Response
 import org.json.JSONObject
 
 /** Účet v cloudu. roots = složky zařazené do knihovny. */
-data class Account(val id: String, val type: String, val name: String, val url: String, val user: String, val roots: List<String> = emptyList()) {
+data class Account(val id: String, val type: String, val name: String, val url: String, val user: String, val roots: List<String> = emptyList(),
+                   /** OneDrive: přihlášení povoluje i vlastní složku aplikace. */ val write: Boolean = false) {
     fun json(): JSONObject = JSONObject().put("id", id).put("type", type).put("name", name).put("url", url).put("user", user)
-        .put("roots", org.json.JSONArray(roots))
+        .put("roots", org.json.JSONArray(roots)).put("write", write)
 
     companion object {
         fun of(o: JSONObject) = Account(o.optString("id"), o.optString("type"), o.optString("name"), o.optString("url"), o.optString("user"),
-            o.optJSONArray("roots")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty())
+            o.optJSONArray("roots")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(), o.optBoolean("write"))
     }
 }
 
@@ -46,6 +48,8 @@ object Clouds {
     private const val AUTHORITY = "https://login.microsoftonline.com/common/oauth2/v2.0"
     private const val GRAPH = "https://graph.microsoft.com/v1.0"
     private const val SCOPES = "Files.Read offline_access"
+    private const val SCOPES_W = "Files.Read Files.ReadWrite.AppFolder offline_access"
+    private fun scopes(id: String) = if (get(id)?.write == true) SCOPES_W else SCOPES
 
     val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
         .addInterceptor { c -> c.proceed(c.request().newBuilder().header("User-Agent", UA).build()) }.build()
@@ -58,7 +62,7 @@ object Clouds {
 
     fun all(): List<Account> = prefs.objects("clouds").map { Account.of(it) }
     fun get(id: String) = all().firstOrNull { it.id == id }
-    fun save(a: Account) = prefs.put("clouds", (all().filter { it.id != a.id } + a).map { it.json() })
+    fun save(a: Account) = prefs.put("clouds", all().let { l -> if (l.any { it.id == a.id }) l.map { if (it.id == a.id) a else it } else l + a }.map { it.json() })
 
     fun remove(id: String) {
         prefs.put("clouds", all().filter { it.id != id }.map { it.json() })
@@ -193,7 +197,8 @@ object Clouds {
     }
 
     /** Přihlášení v prohlížeči (PKCE). */
-    fun connectOne(open: (String) -> Unit, cancelled: () -> Boolean): Account {
+    fun connectOne(old: Account? = null, open: (String) -> Unit, cancelled: () -> Boolean): Account {
+        val scope = if (old != null) SCOPES_W else SCOPES
         val verifier = random(48)
         val state = random(16)
         val hash = Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
@@ -201,14 +206,15 @@ object Clouds {
         val q = listen(0, "OneDrive", cancelled) {
             back = it
             open(Uri.parse("$AUTHORITY/authorize").buildUpon().appendQueryParameter("client_id", CLIENT_ID).appendQueryParameter("response_type", "code")
-                .appendQueryParameter("redirect_uri", back).appendQueryParameter("response_mode", "query").appendQueryParameter("scope", SCOPES)
+                .appendQueryParameter("redirect_uri", back).appendQueryParameter("response_mode", "query").appendQueryParameter("scope", scope)
                 .appendQueryParameter("state", state).appendQueryParameter("code_challenge", hash).appendQueryParameter("code_challenge_method", "S256")
                 .appendQueryParameter("prompt", "select_account").build().toString())
         }
         check(q, state)
-        val id = newId()
+        val id = old?.id ?: newId()
         keep(id, token(mapOf("client_id" to CLIENT_ID, "grant_type" to "authorization_code", "code" to q.getQueryParameter("code").orEmpty(), "redirect_uri" to back,
-            "code_verifier" to verifier, "scope" to SCOPES)))
+            "code_verifier" to verifier, "scope" to scope)))
+        if (old != null) return (get(id) ?: old).copy(write = true).also { save(it) }
         val tmp = Account(id, "onedrive", "OneDrive", "", "")
         val who = runCatching { graph(tmp, "$GRAPH/me/drive?\$select=owner").getJSONObject("owner").getJSONObject("user").optString("displayName") }
             .getOrDefault("")
@@ -235,7 +241,7 @@ object Clouds {
     private fun bearer(id: String): String {
         access[id]?.let { if (System.currentTimeMillis() < it.second) return it.first }
         val r = prefs.secret(id).ifEmpty { throw CloudError(AUTH_FAIL) }
-        keep(id, token(mapOf("client_id" to CLIENT_ID, "grant_type" to "refresh_token", "refresh_token" to r, "scope" to SCOPES)))
+        keep(id, token(mapOf("client_id" to CLIENT_ID, "grant_type" to "refresh_token", "refresh_token" to r, "scope" to scopes(id))))
         return access.getValue(id).first
     }
 
@@ -337,6 +343,46 @@ object Clouds {
 
     /** Zapomene přímou adresu: vypršela, nebo ji pCloud vydal pro jinou IP adresu (přechod z Wi-Fi na data). Vrací, jestli nějaká byla. */
     fun forget(id: String) = links.remove(id) != null
+
+    // --- historie poslechu: jediné, co aplikace do cloudu zapisuje, a jen když to uživatel zapne ---
+    private const val APPROOT = "$GRAPH/me/drive/special/approot"
+    private val JSON = "application/json".toMediaType()
+
+    fun historyList(a: Account): List<Entry> = when (a.type) {
+        // OneDrive: vlastní složka aplikace, ke zbytku má AudioForge dál jen čtení
+        "onedrive" -> graph(a, "$APPROOT/children?\$top=200&\$select=name,size,folder").getJSONArray("value").let { v ->
+            (0 until v.length()).map { v.getJSONObject(it) }.map { Entry(it.getString("name"), "/" + it.getString("name"), it.has("folder"), it.optLong("size")) }
+        }
+        "pcloud" -> { pcloud(a, "createfolderifnotexists", "path" to "/${History.DIR}"); listPcloud(a, "/${History.DIR}") }
+        else -> {
+            val r = Request.Builder().url(a.url + "/" + History.DIR + "/").header("Authorization", auth(a)).method("MKCOL", null).build()
+            http.newCall(r).execute().use { if (it.code == 401 || it.code == 403) throw CloudError(AUTH_FAIL) }      // 405 = složka už je
+            list(a, "/${History.DIR}")
+        }
+    }
+
+    private fun auth(a: Account) = Credentials.basic(a.user, password(a.id), Charsets.UTF_8)
+
+    fun historyPut(a: Account, name: String, b: ByteArray) {
+        when (a.type) {
+            "onedrive" -> call(Request.Builder().url("$APPROOT:/$name:/content").header("Authorization", "Bearer " + bearer(a.id)).put(b.toRequestBody(JSON)).build()).close()
+            "pcloud" -> {
+                val form = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("access_token", password(a.id)).addFormDataPart("path", "/${History.DIR}")
+                    .addFormDataPart("nopartial", "1").addFormDataPart("file", name, b.toRequestBody(JSON)).build()
+                val o = call(Request.Builder().url("${a.url}/uploadfile").post(form).build()).use { JSONObject(it.body!!.string()) }
+                if (o.optInt("result", -1) != 0) throw CloudError(if (o.optInt("result") == 2003) "pCloud nedovolil zápis" else "pCloud odpověděl chybou ${o.optInt("result")}")
+            }
+            else -> call(Request.Builder().url(a.url + "/" + History.DIR + "/" + name).header("Authorization", auth(a)).put(b.toRequestBody(JSON)).build()).close()
+        }
+    }
+
+    fun historyGet(a: Account, name: String): ByteArray = when (a.type) {
+        "onedrive" -> {
+            val u = graph(a, "$APPROOT:/$name").optString("@microsoft.graph.downloadUrl").ifEmpty { throw CloudError("Soubor nejde stáhnout") }
+            call(Request.Builder().url(u).build()).use { it.body!!.bytes() }
+        }
+        else -> { val id = trackId(a.id, "/${History.DIR}/$name"); forget(id); open(id).use { it.body!!.bytes() } }
+    }
 }
 
 /** Vzdálený soubor po blocích, pro čtení značek a obalů. */

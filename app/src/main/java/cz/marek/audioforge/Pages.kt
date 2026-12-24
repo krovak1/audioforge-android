@@ -62,7 +62,7 @@ fun CloudTab(vm: AppVM) {
         item {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).border(1.dp, Border, RoundedCornerShape(16.dp)).padding(16.dp)) {
                 Text("Připojit cloud", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text("AudioForge hudbu jen čte, v cloudu nic nemění.", fontSize = 12.sp, color = Dim, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+                Text("AudioForge hudbu jen čte, na souborech nic nemění.", fontSize = 12.sp, color = Dim, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
                 if (vm.connecting && !dav) Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     Text("Dokončete přihlášení v prohlížeči…", Modifier.weight(1f).padding(start = 12.dp), fontSize = 13.sp)
@@ -235,7 +235,6 @@ fun SettingsScreen(vm: AppVM) {
                     "all" -> "Cloud i telefon mají stejnou šanci."
                     else -> "Z pCloudu, WebDAVu a OneDrivu, k tomu trochu hudby z telefonu."
                 }, fontSize = 12.sp, color = Dim)
-                Sect("Ekvalizér")
                 Sect("Prolínání skladeb")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Slider(Engine.fadeSec.toFloat(), { Engine.setFade(it.roundToInt()) }, Modifier.weight(1f), valueRange = 0f..12f, steps = 11)
@@ -243,8 +242,10 @@ fun SettingsScreen(vm: AppVM) {
                 }
                 Text("Konec skladby se překryje se začátkem další.", fontSize = 12.sp, color = Dim)
                 if (Engine.fadeSec > 0) Toggle("Prolínat i skladby z jednoho alba", Engine.fadeAlbums) { Engine.pickFadeAlbums(it) }
+                Sect("Ekvalizér")
                 EqPanel()
                 CarPanel()
+                HistoryPanel(vm)
                 WidgetPanel()
                 Sect("Stahování a texty")
                 var wifi by remember { mutableStateOf(App.prefs.bool("wifi_only", true)) }
@@ -299,6 +300,25 @@ private fun CarPanel() {
     if (l.isEmpty()) Text("Žádné spárované zařízení. Zapněte Bluetooth, spárujte telefon s autem a otevřete Nastavení znovu.", fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
     l.forEach { (address, name, car) ->
         Toggle(if (car) "$name (auto)" else name, address in cars) { Car.choose(address, it); cars = Car.chosen() }
+    }
+}
+
+/** Společná historie poslechu mobilu a počítače. Bez zapnutí se do cloudu nic nezapisuje. */
+@Composable
+private fun HistoryPanel(vm: AppVM) {
+    val uri = LocalUriHandler.current
+    Sect("Měsíční a roční přehled")
+    Text("Best of se skládá z toho, co opravdu dohrajete. Aby měl mobil i počítač jeden společný, vyberte na obou stejný účet v cloudu. Uloží se jen interpret, název, album, počet přehrání a doba poslechu, do složky ${History.DIR}.", fontSize = 12.sp, color = Dim)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(History.account.isEmpty(), { vm.pickHistory(null) {} }, { Text("Jen v telefonu") })
+        vm.accounts.forEach { a ->
+            FilterChip(History.account == a.id, { vm.pickHistory(a) { u -> runCatching { uri.openUri(u) }.onFailure { vm.cancelOne() } } }, { Text(if (vm.accounts.count { it.name == a.name } > 1) "${a.name} (${a.user})" else a.name) })
+        }
+    }
+    if (vm.accounts.isEmpty()) Text("Cloud připojíte na kartě Cloud.", fontSize = 12.sp, color = Dim)
+    if (History.account.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(History.status, Modifier.weight(1f), fontSize = 12.sp, color = if (History.status.startsWith("Nepovedlo")) Bad else Dim)
+        TextButton(onClick = { History.sync(true) }) { Text("Synchronizovat") }
     }
 }
 

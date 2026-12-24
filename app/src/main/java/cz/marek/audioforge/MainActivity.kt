@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
             Dialog(this@MainActivity).apply { setContentView(box); show() }
         }
         if (BuildConfig.DEBUG) i?.getIntExtra("konec", 0)?.takeIf { it > 0 }?.let { Engine.seek(Engine.duration - it * 1000L) }
+        if (BuildConfig.DEBUG) i?.getStringExtra("historie")?.let { k -> Clouds.all().firstOrNull { it.type == k }?.let { vm.pickHistory(it) {} } }
         if (BuildConfig.DEBUG) i?.getStringExtra("auto")?.let { Car.choose(it, true) }
         if (BuildConfig.DEBUG) i?.getStringExtra("velikost")?.let { vm.pickView(it) }
         if (BuildConfig.DEBUG) i?.getStringExtra("hledat")?.let { vm.query = it }
