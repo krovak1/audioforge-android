@@ -67,8 +67,10 @@ fun CloudTab(vm: AppVM) {
                     Text("Dokončete přihlášení v prohlížeči…", Modifier.weight(1f).padding(start = 12.dp), fontSize = 13.sp)
                     TextButton(onClick = { vm.cancelOne() }) { Text("Zrušit") }
                 } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { dav = true; vm.cloudError = null }) { Text("pCloud nebo WebDAV") }
-                    OutlinedButton(onClick = { vm.addOne { u -> runCatching { uri.openUri(u) }.onFailure { vm.cancelOne(); vm.cloudError = "V telefonu není prohlížeč" } } }) { Text("OneDrive") }
+                    fun web(pcloud: Boolean) = vm.addWeb(pcloud) { u -> runCatching { uri.openUri(u) }.onFailure { vm.cancelOne(); vm.cloudError = "V telefonu není prohlížeč" } }
+                    Button(onClick = { web(true) }) { Text("pCloud") }
+                    Button(onClick = { web(false) }) { Text("OneDrive") }
+                    OutlinedButton(onClick = { dav = true; vm.cloudError = null }) { Text("WebDAV") }
                 }
                 if (!dav) vm.cloudError?.let { Text(it, color = Bad, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
             }
@@ -98,21 +100,21 @@ private fun AccountCard(vm: AppVM, a: Account) {
 @Composable
 private fun DavDialog(vm: AppVM, close: () -> Unit) {
     var kind by remember { mutableStateOf(0) }
-    var url by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf(Clouds.PRESETS[0].second) }
     var user by remember { mutableStateOf("") }
     var pw by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = { if (!vm.connecting) close() }, title = { Text("pCloud nebo WebDAV") }, text = {
+    AlertDialog(onDismissRequest = { if (!vm.connecting) close() }, title = { Text("Připojit přes WebDAV") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Clouds.PRESETS.forEachIndexed { i, (n, u) -> FilterChip(kind == i, { kind = i; url = if (i > 1) u else "" }, { Text(n, fontSize = 12.sp) }) } }
-            if (kind > 1) OutlinedTextField(url, { url = it }, label = { Text("Adresa") }, singleLine = true)
-            OutlinedTextField(user, { user = it }, label = { Text(if (kind < 2) "E-mail" else "Jméno") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Clouds.PRESETS.forEachIndexed { i, (n, u) -> FilterChip(kind == i, { kind = i; url = u }, { Text(n, fontSize = 12.sp) }) } }
+            if (kind < 2) OutlinedTextField(url, { url = it }, label = { Text("Adresa") }, singleLine = true)
+            OutlinedTextField(user, { user = it }, label = { Text(if (kind > 1) "E-mail" else "Jméno") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
             OutlinedTextField(pw, { pw = it }, label = { Text("Heslo") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-            Text(if (kind < 2) "WebDAV u pCloudu nejde použít, když máte zapnuté dvoufázové ověření." else "Heslo se uloží zašifrované jen v tomto telefonu.", fontSize = 12.sp, color = Dim)
+            Text(if (kind > 1) "Jednodušší je tlačítko pCloud, funguje i s dvoufázovým ověřením. Tohle je náhradní cesta pro účty bez něj." else "Heslo se uloží zašifrované jen v tomto telefonu.", fontSize = 12.sp, color = Dim)
             vm.cloudError?.let { Text(it, color = Bad, fontSize = 13.sp) }
         }
     }, confirmButton = {
         Button(enabled = !vm.connecting && user.isNotBlank() && pw.isNotEmpty(), onClick = {
-            vm.addDav(if (kind < 2) "pCloud" else if (kind == 2) "Nextcloud" else "WebDAV", if (kind < 2) Clouds.PRESETS[kind].second else url, user, pw, close)
+            vm.addDav(if (kind > 1) "pCloud" else if (kind == 0) "Nextcloud" else "WebDAV", if (kind > 1) Clouds.PRESETS[kind].second else url, user, pw, close)
         }) { Text(if (vm.connecting) "Připojuji…" else "Připojit") }
     }, dismissButton = { TextButton(onClick = close, enabled = !vm.connecting) { Text("Zrušit") } })
 }

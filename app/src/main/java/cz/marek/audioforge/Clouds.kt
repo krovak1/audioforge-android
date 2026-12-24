@@ -35,10 +35,10 @@ data class Account(val id: String, val type: String, val name: String, val url: 
 
 class CloudError(msg: String) : IOException(msg)
 
-/** WebDAV (pCloud, Nextcloud, NAS) a OneDrive, jen pro čtení. Volat mimo hlavní vlákno. */
+/** pCloud, OneDrive a WebDAV (Nextcloud, NAS), jen pro čtení. Volat mimo hlavní vlákno. */
 object Clouds {
-    val PRESETS = listOf("pCloud (Evropa)" to "https://ewebdav.pcloud.com", "pCloud (USA)" to "https://webdav.pcloud.com",
-        "Nextcloud" to "https://server/remote.php/dav/files/uzivatel", "Jiný WebDAV" to "https://")
+    val PRESETS = listOf("Nextcloud" to "https://server/remote.php/dav/files/uzivatel", "Jiný WebDAV" to "https://",
+        "pCloud (Evropa)" to "https://ewebdav.pcloud.com", "pCloud (USA)" to "https://webdav.pcloud.com")
     const val AUTH_FAIL = "Přihlášení ke cloudu selhalo. Zkontrolujte jméno a heslo, případně se přihlaste znovu."
 
     // Registrace Marka Chromého v Microsoft Entra: veřejný klient bez tajného klíče, stejná jako v AudioForge pro počítač.
@@ -102,7 +102,7 @@ object Clouds {
         return h == "localhost" || h.endsWith(".local") || '.' !in h || Regex("^(10\\.|127\\.|192\\.168\\.|172\\.(1[6-9]|2\\d|3[01])\\.).*").matches(h)
     }
 
-    fun list(a: Account, path: String): List<Entry> = if (a.type == "onedrive") listOne(a, path) else {
+    fun list(a: Account, path: String): List<Entry> = if (a.type == "onedrive") listOne(a, path) else if (a.type == "pcloud") listPcloud(a, path) else {
         val self = "/" + path.trim('/')
         val r = Request.Builder().url(a.url + encode(self).trimEnd('/') + "/").header("Authorization", Credentials.basic(a.user, password(a.id), Charsets.UTF_8))
             .header("Depth", "1").method("PROPFIND", DavXml.QUERY.toRequestBody("application/xml; charset=utf-8".toMediaType())).build()
@@ -127,7 +127,7 @@ object Clouds {
     /** Skutečná adresa a hlavičky pro přehrávač. */
     fun locate(id: String, fresh: Boolean = false): Pair<String, Map<String, String>> {
         val (a, path) = split(id)
-        if (a.type == "onedrive") return link(a, path, id, fresh) to emptyMap()
+        if (a.type != "webdav") return link(a, path, id, fresh) to emptyMap()
         return a.url + encode(path) to mapOf("Authorization" to Credentials.basic(a.user, password(a.id), Charsets.UTF_8))
     }
 
@@ -148,53 +148,71 @@ object Clouds {
     // --- OneDrive ---
     private fun random(n: Int) = Base64.encodeToString(ByteArray(n).also { SecureRandom().nextBytes(it) }, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
 
-    /** Přihlášení v prohlížeči (PKCE). Odpověď přijde na adresu localhost v tomhle telefonu. */
-    fun connectOne(open: (String) -> Unit, cancelled: () -> Boolean): Account {
-        val verifier = random(48)
-        val state = random(16)
-        val hash = Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
-        ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { srv ->
+    /** Počká na odpověď z prohlížeče na adrese localhost v tomhle telefonu. [port] 0 = libovolný volný. */
+    private fun listen(port: Int, service: String, cancelled: () -> Boolean, start: (String) -> Unit): Uri {
+        val srv = try { ServerSocket(port, 5, InetAddress.getByName("127.0.0.1")) }
+            catch (e: IOException) { throw CloudError("Přihlášení teď nejde spustit, port $port používá jiná aplikace.") }
+        srv.use {
             srv.soTimeout = 500
             val back = "http://localhost:${srv.localPort}"
-            open(Uri.parse("$AUTHORITY/authorize").buildUpon().appendQueryParameter("client_id", CLIENT_ID).appendQueryParameter("response_type", "code")
-                .appendQueryParameter("redirect_uri", back).appendQueryParameter("response_mode", "query").appendQueryParameter("scope", SCOPES)
-                .appendQueryParameter("state", state).appendQueryParameter("code_challenge", hash).appendQueryParameter("code_challenge_method", "S256")
-                .appendQueryParameter("prompt", "select_account").build().toString())
+            start(back)
             val end = System.currentTimeMillis() + 300_000
             while (System.currentTimeMillis() < end && !cancelled()) {
                 val s = try { srv.accept() } catch (_: SocketTimeoutException) { continue }
-                val q = s.use {
+                s.use {
                     it.soTimeout = 5000
                     val line = runCatching { it.getInputStream().bufferedReader().readLine() }.getOrNull().orEmpty()
-                    val u = Uri.parse(back + line.split(' ').getOrElse(1) { "/" })
-                    val ok = u.getQueryParameter("code") != null
+                    val u = Uri.parse(back + line.split(' ').getOrElse(1) { "/ne" })
+                    val ok = u.getQueryParameter("code") != null || u.getQueryParameter("access_token") != null
                     val done = ok || u.getQueryParameter("error") != null
+                    // pCloud vrací přihlášení za znakem #, který prohlížeč serveru neposílá; stránka ho předá sama
+                    val hash = !done && u.path == "/"
+                    val text = if (ok) "Hotovo, $service je připojený." else if (hash) "Dokončuji přihlášení…" else "Přihlášení se nepovedlo."
                     val html = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>AudioForge</title>" +
-                        "<body style='font:18px sans-serif;background:#0d1014;color:#e8ebf0;display:grid;place-items:center;height:90vh;text-align:center'><div><h2>" +
-                        (if (ok) "Hotovo, OneDrive je připojený." else "Přihlášení se nepovedlo.") +
-                        "</h2><p><a style='color:#2dd4bf' href='audioforge://zpet'>Zpět do AudioForge</a></div>"
-                    val body = (if (done) html else "").toByteArray()
+                        "<body style='font:18px sans-serif;background:#0d1014;color:#e8ebf0;display:grid;place-items:center;height:90vh;text-align:center'><div><h2>$text" +
+                        "</h2><p><a style='color:#2dd4bf' href='audioforge://zpet'>Zpět do AudioForge</a></div>" +
+                        if (hash) "<script>if(location.hash.length>1)location.replace('/cb?'+location.hash.substring(1))</script>" else ""
+                    val body = (if (done || hash) html else "").toByteArray()
                     runCatching {
                         it.getOutputStream().apply {
-                            write("HTTP/1.1 ${if (done) "200 OK" else "404 Not Found"}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                            write("HTTP/1.1 ${if (done || hash) "200 OK" else "404 Not Found"}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${body.size}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n".toByteArray())
                             write(body)
                             flush()
                         }
                     }
-                    if (done) u else null
-                } ?: continue
-                if (q.getQueryParameter("state") != state) throw CloudError("Neplatná odpověď přihlášení")
-                val code = q.getQueryParameter("code") ?: throw CloudError(q.getQueryParameter("error_description") ?: "Přihlášení se nepovedlo")
-                val id = newId()
-                keep(id, token(mapOf("client_id" to CLIENT_ID, "grant_type" to "authorization_code", "code" to code, "redirect_uri" to back,
-                    "code_verifier" to verifier, "scope" to SCOPES)))
-                val tmp = Account(id, "onedrive", "OneDrive", "", "")
-                val who = runCatching { graph(tmp, "$GRAPH/me/drive?\$select=owner").getJSONObject("owner").getJSONObject("user").optString("displayName") }
-                    .getOrDefault("")
-                return tmp.copy(user = who).also { save(it) }
+                    if (done) return u
+                }
             }
         }
         throw CloudError("")
+    }
+
+    private fun check(q: Uri, state: String) {
+        if (q.getQueryParameter("state") != state) throw CloudError("Neplatná odpověď přihlášení")
+        if (q.getQueryParameter("error") != null) throw CloudError(q.getQueryParameter("error_description") ?: "Přihlášení se nepovedlo")
+    }
+
+    /** Přihlášení v prohlížeči (PKCE). */
+    fun connectOne(open: (String) -> Unit, cancelled: () -> Boolean): Account {
+        val verifier = random(48)
+        val state = random(16)
+        val hash = Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+        var back = ""
+        val q = listen(0, "OneDrive", cancelled) {
+            back = it
+            open(Uri.parse("$AUTHORITY/authorize").buildUpon().appendQueryParameter("client_id", CLIENT_ID).appendQueryParameter("response_type", "code")
+                .appendQueryParameter("redirect_uri", back).appendQueryParameter("response_mode", "query").appendQueryParameter("scope", SCOPES)
+                .appendQueryParameter("state", state).appendQueryParameter("code_challenge", hash).appendQueryParameter("code_challenge_method", "S256")
+                .appendQueryParameter("prompt", "select_account").build().toString())
+        }
+        check(q, state)
+        val id = newId()
+        keep(id, token(mapOf("client_id" to CLIENT_ID, "grant_type" to "authorization_code", "code" to q.getQueryParameter("code").orEmpty(), "redirect_uri" to back,
+            "code_verifier" to verifier, "scope" to SCOPES)))
+        val tmp = Account(id, "onedrive", "OneDrive", "", "")
+        val who = runCatching { graph(tmp, "$GRAPH/me/drive?\$select=owner").getJSONObject("owner").getJSONObject("user").optString("displayName") }
+            .getOrDefault("")
+        return tmp.copy(user = who).also { save(it) }
     }
 
     private fun token(form: Map<String, String>): JSONObject {
@@ -258,10 +276,67 @@ object Clouds {
     /** Přímá adresa souboru: platí asi hodinu a neobsahuje přihlášení k účtu. */
     private fun link(a: Account, path: String, id: String, fresh: Boolean): String {
         links[id]?.let { if (!fresh && System.currentTimeMillis() < it.second) return it.first }
-        val u = graph(a, item(path)).optString("@microsoft.graph.downloadUrl").ifEmpty { throw CloudError("Soubor nejde stáhnout") }
+        val u = if (a.type == "pcloud") pcloud(a, "getfilelink", "path" to path).let { o ->
+            (if (pcloudTest.isEmpty()) "https://" else "http://") + o.getJSONArray("hosts").getString(0) + o.getString("path")
+        } else graph(a, item(path)).optString("@microsoft.graph.downloadUrl").ifEmpty { throw CloudError("Soubor nejde stáhnout") }
         links[id] = u to System.currentTimeMillis() + 2_400_000
         return u
     }
+
+    // --- pCloud ---
+    // Registrace Marka Chromého v pCloud My Apps, stejná jako v OneDrive a pCloud klientovi. Tajný klíč se nepoužívá.
+    private const val PCLOUD_ID = "FP1Y84oXQ18"
+    private const val PCLOUD_PORT = 53682          // návratová adresa http://localhost:53682/ je u registrace napevno
+    /** Jen ladicí sestavení: adresa zkušebního serveru. */
+    var pcloudTest = ""
+
+    /** Přihlášení na stránce pCloudu; funguje i s dvoufázovým ověřením a heslo aplikace nevidí. */
+    fun connectPcloud(open: (String) -> Unit, cancelled: () -> Boolean): Account {
+        val state = random(16)
+        val q = listen(PCLOUD_PORT, "pCloud", cancelled) { back ->
+            if (pcloudTest.isNotEmpty()) android.util.Log.i("AudioForge", "zkouška pCloud state=$state")
+            open(Uri.parse("https://my.pcloud.com/oauth2/authorize").buildUpon().appendQueryParameter("client_id", PCLOUD_ID)
+                .appendQueryParameter("response_type", "token").appendQueryParameter("redirect_uri", "$back/").appendQueryParameter("state", state).build().toString())
+        }
+        check(q, state)
+        val token = q.getQueryParameter("access_token") ?: throw CloudError("pCloud nevrátil přihlášení")
+        // účet je buď v Evropě, nebo v USA; token se nesmí poslat nikam jinam
+        val host = q.getQueryParameter("hostname")?.takeIf { it == "api.pcloud.com" || it == "eapi.pcloud.com" }
+            ?: if (q.getQueryParameter("locationid") == "2") "eapi.pcloud.com" else "api.pcloud.com"
+        val a = Account(newId(), "pcloud", "pCloud", pcloudTest.ifEmpty { "https://$host" }, "")
+        pw[a.id] = token
+        val who = try { pcloud(a, "userinfo").optString("email") } catch (e: Exception) { pw.remove(a.id); throw e }
+        prefs.secret(a.id, token)
+        return a.copy(user = who).also { save(it) }
+    }
+
+    private fun pcloud(a: Account, method: String, vararg q: Pair<String, String>): JSONObject {
+        for (n in 0..3) {
+            val b = FormBody.Builder().add("access_token", password(a.id).ifEmpty { throw CloudError(AUTH_FAIL) })
+            q.forEach { (k, v) -> b.add(k, v) }
+            val o = call(Request.Builder().url("${a.url}/$method").post(b.build()).build()).use { JSONObject(it.body!!.string()) }
+            when (val r = o.optInt("result", -1)) {
+                0 -> return o
+                1000, 2000, 2094, 2095 -> throw CloudError(AUTH_FAIL)
+                2003 -> throw CloudError("K tomu pCloud nedal aplikaci přístup")
+                2005, 2009 -> throw CloudError("Soubor nebo složka už v pCloudu není")
+                4000, 5000, 5001 -> if (n < 3) Thread.sleep(2000L shl n)
+                else -> throw CloudError("pCloud odpověděl chybou $r")
+            }
+        }
+        throw CloudError("pCloud je přetížený")
+    }
+
+    private fun listPcloud(a: Account, path: String): List<Entry> {
+        val base = "/" + path.trim('/')
+        val v = pcloud(a, "listfolder", "path" to base, "timeformat" to "timestamp").getJSONObject("metadata").optJSONArray("contents") ?: return emptyList()
+        return DavXml.sort((0 until v.length()).map { v.getJSONObject(it) }.map { e ->
+            Entry(e.getString("name"), base.trimEnd('/') + "/" + e.getString("name"), e.optBoolean("isfolder"), e.optLong("size"), e.optLong("modified") * 1000)
+        })
+    }
+
+    /** Zapomene přímou adresu: vypršela, nebo ji pCloud vydal pro jinou IP adresu (přechod z Wi-Fi na data). Vrací, jestli nějaká byla. */
+    fun forget(id: String) = links.remove(id) != null
 }
 
 /** Vzdálený soubor po blocích, pro čtení značek a obalů. */

@@ -3,6 +3,7 @@
 ## 0.1.0
 
 - První verze: hudba z telefonu, pCloudu, OneDrivu a dalších cloudů přes WebDAV v jedné knihovně.
+- Přihlášení k pCloudu a OneDrivu v prohlížeči, i s dvoufázovým ověřením.
 - Domů s náhodným albem, náhodným playlistem, Daily Mixem a řadami s obaly.
 - Do výběrů na Domů jdou jen skladby s vyplněným ID3 tagem (interpret a název).
 - Playlisty, stahování pro poslech offline, rádia celého světa, texty běžící s hudbou, ekvalizér, časovač vypnutí.

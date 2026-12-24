@@ -62,6 +62,8 @@ object Engine {
     private var filling: Job? = null
     private var counted: String? = null
     private var errors = 0
+    private var renewed = ""
+    private var renewedAt = 0L
     private var sleep: Job? = null
 
     private var made: ExoPlayer? = null
@@ -158,6 +160,12 @@ object Engine {
 
     private fun failed(e: PlaybackException) {
         val t = current
+        // přímá adresa z cloudu vypršela nebo se změnila síť: jednou se vezme nová a hraje se od stejného místa
+        if (t != null && e.errorCode in 2000..2999 && (renewed != t.id || System.currentTimeMillis() - renewedAt > 60_000) && Clouds.forget(t.id)) {
+            renewed = t.id
+            renewedAt = System.currentTimeMillis()
+            return player.prepare()
+        }
         val why = generateSequence<Throwable>(e) { it.cause }.firstOrNull { it is CloudError }?.message ?: when (e.errorCode) {
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Bez připojení nebo server neodpovídá"
             PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "Soubor nebo stanice není dostupná"

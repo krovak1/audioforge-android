@@ -217,12 +217,16 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     }
 
     private var oneJob = 0
-    fun addOne(open: (String) -> Unit) {
+    /** Přihlášení v prohlížeči: pCloud nebo OneDrive. */
+    fun addWeb(pcloud: Boolean, open: (String) -> Unit) {
         val me = ++oneJob
         connecting = true
         cloudError = null
         viewModelScope.launch {
-            val r = withContext(Dispatchers.IO) { runCatching { Clouds.connectOne({ u -> App.ui { open(u) } }) { me != oneJob } } }
+            val r = withContext(Dispatchers.IO) { runCatching {
+                val go = { u: String -> App.ui { open(u) } }
+                if (pcloud) Clouds.connectPcloud(go) { me != oneJob } else Clouds.connectOne(go) { me != oneJob }
+            } }
             if (me != oneJob) return@launch
             connecting = false
             r.onSuccess { accounts = Clouds.all(); openCloud(it) }.onFailure { e -> e.message?.takeIf { it.isNotEmpty() }?.let { cloudError = it } }

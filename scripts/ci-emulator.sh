@@ -52,6 +52,16 @@ tap "Přehrát" 02-domu-telefon; sleep 6; crash "přehrání z telefonu"; plays 
 go() { adb shell "am start -n $PKG/.MainActivity --ei tab $1 $2" >/dev/null; sleep "${3:-3}"; }
 go 3 "--es dav 'http://10.0.2.2:8088/dav|marek|tajne heslo|/Hudba'" 30; crash "cloud"; shot 04-cloud; has 04-cloud "Přehrát složku"
 adb shell input keyevent 4; sleep 3; shot 04b; has 04b "V knihovně 52 skladeb"
+# pCloud: přihlášení přes prohlížeč proti náhradnímu serveru; odpověď prohlížeče zastoupí curl
+go 3 "--es pcloud http://10.0.2.2:8089" 3; ui 04c; tap "pCloud" 04c; sleep 5
+st=$(adb logcat -d -s AudioForge | grep -oE 'state=[A-Za-z0-9_-]+' | tail -1); [ -n "$st" ] || fail "pCloud nespustil přihlášení" "$(text 04c)"
+adb forward tcp:53682 tcp:53682 >/dev/null
+curl -s http://localhost:53682/ | grep -q "location.hash" || fail "pCloud: stránka nepředá přihlášení" ""
+curl -s "http://localhost:53682/cb?access_token=zkusebni-token&token_type=bearer&locationid=2&$st" | grep -q "Hotovo" || fail "pCloud: přihlášení neprošlo" ""
+go 3 "" 4; shot 04-pcloud; has 04-pcloud "Hudba"; crash "přihlášení k pCloudu"
+tap "Přehrát složku" 04-pcloud; sleep 12; plays "pCloud"
+curl -s http://127.0.0.1:8089/expire >/dev/null; for n in 1 2 3; do adb shell input keyevent 87; sleep 3; done; sleep 4; plays "pCloud po změně sítě"; crash "pCloud"
+adb shell input keyevent 4; sleep 2; shot 04d; has 04d "zkouska@example.com"
 go 0 "" 5; shot 05-domu; has 05-domu "Daily Mix"; has 05-domu "Umělec"; has 05-domu "Proud"
 adb shell input swipe 160 500 160 150 300; sleep 2; shot 05b-domu; adb shell input swipe 160 150 160 500 300
 for v in big small list compact; do go 0 "--es velikost $v" 2; adb shell input swipe 160 500 160 150 300; sleep 2; shot "05-$v"; done; go 0 "--es velikost grid" 1; crash "velikosti"

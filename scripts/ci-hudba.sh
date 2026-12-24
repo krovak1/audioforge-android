@@ -30,3 +30,4 @@ Y
 nohup wsgidav --config /tmp/dav.yaml > /tmp/dav.log 2>&1 &
 sleep 4
 curl -s -o /dev/null -w 'WebDAV %{http_code}\n' -u 'marek:tajne heslo' -X PROPFIND -H 'Depth: 1' http://127.0.0.1:8088/dav/Hudba/
+nohup python3 scripts/ci_pcloud.py > /tmp/pcloud.log 2>&1 &

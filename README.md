@@ -15,7 +15,7 @@ Stáhněte APK z [Releases](https://github.com/krovak1/audioforge-android/releas
 
 ## Cloudy
 
-Karta Cloud → připojte účet, otevřete složku s hudbou a klepněte na **Přidat do knihovny**. pCloud nepustí přes WebDAV účty se zapnutým dvoufázovým ověřením. Hesla jsou uložená zašifrovaná a z telefonu neodejdou.
+Karta Cloud → připojte účet, otevřete složku s hudbou a klepněte na **Přidat do knihovny**. K pCloudu a OneDrivu se přihlásíte v prohlížeči, i s dvoufázovým ověřením, a heslo aplikace nevidí. Přihlášení a hesla k WebDAVu jsou uložená zašifrovaně jen v telefonu.
 
 ## Sestavení
 
