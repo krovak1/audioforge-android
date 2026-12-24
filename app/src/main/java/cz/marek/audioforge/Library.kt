@@ -25,6 +25,7 @@ object Library {
     var all by mutableStateOf<List<Track>>(emptyList()); private set
     var by by mutableStateOf<Map<String, Track>>(emptyMap()); private set
     var saved by mutableStateOf<List<Db.Saved>>(emptyList()); private set
+    var favs by mutableStateOf<List<Track>>(emptyList()); private set
     var offline by mutableStateOf<Map<String, Db.Off>>(emptyMap()); private set
     var ready by mutableStateOf(false); private set
     var status by mutableStateOf(""); private set
@@ -34,11 +35,11 @@ object Library {
     private val lock = Mutex()
 
     suspend fun load() = lock.withLock {
-        val l = App.db.tracks()
+        val (l, f) = Share.markFavs(App.db.tracks())
         val m = l.associateBy { it.id }
         val s = App.db.lists(m)
         val o = App.db.offline().associateBy { it.id }
-        App.ui { all = l; by = m; saved = s; offline = o; ready = true; Widgets.changed() }
+        App.ui { all = l; by = m; saved = s; favs = f; offline = o; ready = true; Widgets.changed() }
     }
 
     fun reload() { App.scope.launch(Dispatchers.IO) { load() } }

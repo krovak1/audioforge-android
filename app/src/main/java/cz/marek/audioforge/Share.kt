@@ -23,10 +23,10 @@ import org.json.JSONObject
 
 /**
  * Společné Daily Mixy, playlisty a místo přehrávání mezi mobilem a počítačem. Každé zařízení píše ve složce AudioForge
- * jen svoje soubory mixy-, playlisty- a fronta-<zařízení>.json a cizí jen čte. Stejné soubory používá verze pro počítač (share.py).
+ * jen svoje soubory mixy-, playlisty-, fronta- a srdce-<zařízení>.json a cizí jen čte. Stejné soubory používá verze pro počítač (share.py).
  */
 object Share {
-    private val FILE = Regex("(mixy|playlisty|fronta)-([A-Za-z0-9]+)\\.json")
+    private val FILE = Regex("(mixy|playlisty|fronta|srdce)-([A-Za-z0-9]+)\\.json")
     private val CLOUD = Regex("^(pcloud|onedrive|dav):")
     private const val QUEUE = 300
     private val prefs get() = App.prefs
@@ -92,7 +92,7 @@ object Share {
     /** Jiný cloud než minule: cizí soubory pryč a vlastní nahrát znovu. */
     fun forget() {
         dir.listFiles().orEmpty().forEach { f -> FILE.matchEntire(f.name)?.let { if (it.groupValues[2] != device) f.delete() } }
-        for (k in listOf("mixy", "playlisty", "fronta")) prefs.put("share_$k", "")
+        for (k in listOf("mixy", "playlisty", "fronta", "srdce")) prefs.put("share_$k", "")
     }
 
     private fun upload(a: Account, kind: String) {
@@ -121,14 +121,16 @@ object Share {
     suspend fun exchange(a: Account, there: List<Entry>): Boolean = lock.withLock {
         Quick.ready()
         val all = Library.all
-        val x = fetch(a, there, "mixy", "playlisty")
+        val x = fetch(a, there, "mixy", "playlisty", "srdce")
+        val f = mergeFavs()
+        upload(a, "srdce")
         Quick.daily(Home.source(all, prefs.str("home_from", "prefer"), LocalDate.now().toString()), LocalDate.now().toString())
         publishMixes()
         val y = lists(all)
         upload(a, "mixy")
         upload(a, "playlisty")
-        if (y) Library.load()
-        x || y
+        if (y || f) Library.load()
+        x || y || f
     }
 
     // --- Daily Mixy ---
@@ -207,6 +209,71 @@ object Share {
     fun listsChanged() {
         later?.cancel()
         later = App.scope.launch { delay(5000); History.sync(true) }
+    }
+
+    // --- srdíčka: oblíbené skladby, jen pro AudioForge ---
+    private val fl = Any()
+    var favs by mutableStateOf(Shared.Favs(emptyMap())); private set
+    private var favsRead = false
+
+    private fun favMap(o: JSONObject?): Map<String, Shared.Fav> {
+        val s = o?.optJSONObject("songs") ?: return emptyMap()
+        return s.keys().asSequence().mapNotNull { k ->
+            val a = s.optJSONArray(k) ?: return@mapNotNull null
+            val r = refs(JSONArray().put(JSONArray((2 until a.length()).map { a.get(it) }))).firstOrNull() ?: return@mapNotNull null
+            k to Shared.Fav(a.optLong(0), a.optBoolean(1), r)
+        }.toMap()
+    }
+
+    /** Načte srdíčka z minula; volat mimo hlavní vlákno. */
+    fun readFavs(): Shared.Favs = synchronized(fl) {
+        if (!favsRead) { favs = Shared.Favs(favMap(File(dir, own("srdce")).takeIf { it.exists() }?.let(::read))); favsRead = true }
+        favs
+    }
+
+    private fun setFavs(f: Shared.Favs) {
+        favs = f
+        val o = JSONObject()
+        f.songs.toSortedMap().forEach { (k, x) -> o.put(k, JSONArray().put(x.ts).put(x.on).also { a -> json(x.ref).let { r -> for (i in 0 until r.length()) a.put(r.get(i)) } }) }
+        write(own("srdce"), head().put("songs", o))
+    }
+
+    /** Přidá srdíčka z ostatních zařízení; vlastní soubor pak obsahuje všechno. */
+    private fun mergeFavs(): Boolean = synchronized(fl) {
+        val old = readFavs().songs
+        val new = Shared.joinFavs(listOf(old) + others("srdce").map(::favMap))
+        if (new == old) return false
+        setFavs(Shared.Favs(new))
+        true
+    }
+
+    fun isFav(t: Track) = !t.live && favs.on(ref(t))
+
+    /** Srdíčko skladbám: zapne všem, nebo vypne, když ho mají všechny. */
+    fun love(l: List<Track>) {
+        val ts = l.filter { !it.live }
+        if (ts.isEmpty()) return
+        App.scope.launch(Dispatchers.IO) {
+            val on = synchronized(fl) {
+                var f = readFavs()
+                val on = !ts.all { f.on(ref(it)) }
+                for (t in ts) ref(t).let { if (f.on(it) != on) f = f.toggled(it, System.currentTimeMillis()) }
+                setFavs(f)
+                on
+            }
+            App.ui { Engine.message = if (on) "Přidáno k oblíbeným" else "Odebráno z oblíbených" }
+            Library.load()
+            listsChanged()
+        }
+    }
+
+    /** Oblíbené, které jdou na tomto telefonu přehrát, a celá knihovna s vyznačenými srdíčky. */
+    fun markFavs(l: List<Track>): Pair<List<Track>, List<Track>> {
+        val f = readFavs()
+        if (f.songs.isEmpty()) return l to emptyList()
+        val all = l.map { t -> if (f.on(ref(t))) t.copy(fav = true) else t }
+        val ix = Index(all)
+        return all to f.list().mapNotNull(ix::find).distinctBy { it.id }
     }
 
     // --- pokračování tam, kde se skončilo ---

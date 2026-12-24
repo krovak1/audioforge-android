@@ -176,14 +176,17 @@ object Home {
         val pool = songs(all)
         val who = HashMap<String, Int>()
         val style = HashMap<String, Int>()
-        for (t in pool) if (t.plays > 0) { who.merge(lead(t), min(t.plays, 30), Int::plus); style.merge(fold(t.genre), min(t.plays, 30), Int::plus) }
+        for (t in pool) {
+            val m = min(t.plays, 30) + if (t.fav) 10 else 0        // srdíčko platí jako deset poslechů interpreta i stylu
+            if (m > 0) { who.merge(lead(t), m, Int::plus); style.merge(fold(t.genre), m, Int::plus) }
+        }
         val used = last.mapTo(HashSet()) { it.id }
         val songs = last.mapTo(HashSet()) { lead(it) + "|" + fold(it.title) }
         val out = ArrayList(last.takeLast(8))
         val skip = out.size
         fun weight(t: Track): Double {
             val a = lead(t)
-            val w = 1 + 2.4 * (who[a] ?: 0).toDouble().pow(.5) + (if (t.genre.isEmpty()) 0.0 else .5 * (style[fold(t.genre)] ?: 0).toDouble().pow(.5)) + .3 * min(t.plays, 20)
+            val w = 1 + 2.4 * (who[a] ?: 0).toDouble().pow(.5) + (if (t.genre.isEmpty()) 0.0 else .5 * (style[fold(t.genre)] ?: 0).toDouble().pow(.5)) + .3 * min(t.plays, 20) + if (t.fav) 4.0 else 0.0
             val age = now - t.last
             val rest = when { t.last == 0L -> 1.0; age < DAY / 6 -> .01; age < DAY -> .15; age < 7 * DAY -> .5; else -> 1.2 }
             return w * rest * .5.pow((skips[a] ?: 0.0).coerceAtMost(6.0))
@@ -224,7 +227,7 @@ object Home {
     /** Náhodně, ale častěji to, co posluchač hraje. Od interpreta i z alba jen pár skladeb a ne za sebou. */
     fun pick(pool: List<Track>, n: Int, rng: Random, now: Long = 0, loose: Boolean = false): List<Track> {
         val order = pool.map { t ->
-            val w = (1 + min(t.plays, 20) * .5) * if (now - t.last < DAY) .3 else 1.0
+            val w = (1 + min(t.plays, 20) * .5 + if (t.fav) 6.0 else 0.0) * if (now - t.last < DAY) .3 else 1.0
             t to rng.nextDouble().pow(1 / w)
         }.sortedByDescending { it.second }.map { it.first }
         val out = ArrayList<Track>()
@@ -256,7 +259,7 @@ object Home {
     fun makeDaily(all: List<Track>, day: String, now: Long): List<Mix> {
         val rng = Random(day.hashCode())
         val pool = songs(all)
-        val themes = themes(pool).map { it to rng.nextDouble().pow(1 / it.tracks.sumOf { t -> 1.0 + 2 * min(t.plays, 20) }.pow(.5)) }
+        val themes = themes(pool).map { it to rng.nextDouble().pow(1 / it.tracks.sumOf { t -> 1.0 + 2 * min(t.plays, 20) + if (t.fav) 20 else 0 }.pow(.5)) }
             .sortedByDescending { it.second }.map { it.first }
         val used = HashMap<String, Int>()
         val per = HashMap<String, Int>()

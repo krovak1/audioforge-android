@@ -75,6 +75,9 @@ fun Cover(t: Track?, title: String, modifier: Modifier, corner: Dp = 12.dp) {
 /** Obal alba, čtyři obaly mixu nebo iniciály. */
 @Composable
 fun TileCover(t: Tile, modifier: Modifier, corner: Dp = 12.dp, strip: Boolean = true) {
+    if (t.kind == "fav") return Box(modifier.clip(RoundedCornerShape(corner)).background(Brush.linearGradient(listOf(Color(0xFFF472B6), Color(0xFFBE123C)))), contentAlignment = Alignment.Center) {
+        Icon(Icons.Default.Favorite, "Oblíbené", Modifier.fillMaxSize(.52f), tint = Color.White)
+    }
     if (t.kind == "flow") return Image(FlowArt.bitmap.asImageBitmap(), "Proud", modifier.clip(RoundedCornerShape(corner)), contentScale = ContentScale.Crop)
     Box(modifier.clip(RoundedCornerShape(corner))) {
         if (t.covers.size == 4) Column(Modifier.fillMaxSize()) {
@@ -493,7 +496,7 @@ fun SearchResults(vm: AppVM) {
 fun Detail(vm: AppVM, start: Tile, top: Boolean = true) {
     val saved = if (start.kind == "saved") Library.saved.firstOrNull { "${it.id}" == start.key } else null
     if (start.kind == "saved" && saved == null && Library.ready) { LaunchedEffect(Unit) { vm.stack.remove(start) }; return }
-    val tracks = saved?.tracks ?: start.tracks.map { Library.by[it.id] ?: it }
+    val tracks = saved?.tracks ?: if (start.kind == "fav") Library.favs else start.tracks.map { Library.by[it.id] ?: it }
     val title = saved?.name ?: start.title
     // složka: nahoře podsložky, pod nimi jen její vlastní skladby; tlačítka platí pro všechno uvnitř
     val sub = if (start.kind == "folder") remember(start.key, tracks) { Home.folder(tracks, start.key, emptyMap()) } else null
@@ -631,6 +634,8 @@ fun TrackMenu(vm: AppVM, l: List<Track>) {
             MenuRow("Zahrát jako další", Icons.AutoMirrored.Filled.PlaylistPlay) { Engine.add(l, true); close() }
             MenuRow("Přidat do fronty", Icons.AutoMirrored.Filled.PlaylistAdd) { Engine.add(l); close() }
             MenuRow("Přidat do playlistu…", Icons.AutoMirrored.Filled.QueueMusic) { vm.addTo = l; close() }
+            if (l.all(Share::isFav)) MenuRow("Odebrat z oblíbených", Icons.Default.HeartBroken) { Share.love(l); close() }
+            else MenuRow("Přidat k oblíbeným", Icons.Default.Favorite) { Share.love(l); close() }
             if (l.any { it.cloud && Library.offline[it.id]?.state != 1 }) MenuRow("Stáhnout do telefonu", Icons.Default.Download) { Offline.add(l); close() }
             if (l.any { Library.offline[it.id] != null }) MenuRow("Smazat stažené", Icons.Default.DeleteOutline) { Offline.remove(l); close() }
             if (one != null && one.album.isNotEmpty()) MenuRow("Zobrazit album", Icons.Default.Album) {

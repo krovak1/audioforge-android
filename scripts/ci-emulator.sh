@@ -117,6 +117,7 @@ python3 - <<'P'
 import datetime, json
 s = lambda n, k: [f"Umělec {n}", f"Skladba {k}", f"Deska {n}", 60, ""]
 json.dump({"v": 1, "device": "Pracovna", "type": "pc", "lists": {"z pocitace": {"name": "Z počítače", "ts": 5, "del": False, "songs": [s(3, 1), s(4, 2), ["Nikdo", "Nemám", "", 9, ""]]}}}, open("/tmp/cloud/AudioForge/playlisty-pocitac1.json", "w"))
+json.dump({"v": 1, "device": "Pracovna", "type": "pc", "songs": {"umelec 7|skladba 1": [5, True, *s(7, 1), ""]}}, open("/tmp/cloud/AudioForge/srdce-pocitac1.json", "w"))
 P
 moje() { ls /tmp/cloud/AudioForge/$1-*.json 2>/dev/null | grep -v pocitac1 | head -1; }
 for t in webdav pcloud; do
@@ -151,6 +152,12 @@ json.dump({"v": 1, "device": "Pracovna", "type": "pc", "ts": int(time.time() * 1
 P
 go 0 "" 3; ui 26; tap "Pokračovat z počítače" 26; sleep 7; shot 26-tlacitko; popis | grep -q "Umělec 6" || fail "Tlačítko Pokračovat pustilo něco jiného" "$(popis)"
 plays "tlačítko Pokračovat"; crash "tlačítko Pokračovat"; echo "TLACITKO: $(popis) $(stav)"
+# srdíčko a přidání hrající skladby do playlistu
+adb shell am start -n $PKG/.MainActivity --ez player true >/dev/null; sleep 3; ui 27; tap "Přidat k oblíbeným" 27; sleep 11; shot 27-srdicko; has 27-srdicko "Odebrat z oblíbených"; crash "srdíčko"
+F=$(moje srdce); echo "SRDCE: $(head -c 700 "$F")"
+python3 -c "import json,sys; s=json.load(open(sys.argv[1]))['songs']; assert {(x[2],x[3]) for x in s.values() if x[1]}=={('Umělec 6','Skladba 2'),('Umělec 7','Skladba 1')}, s" "$F" || fail "Srdíčka se nesloučila" ""
+tap "Přidat do playlistu" 27-srdicko; sleep 3; shot 27-pridat; has 27-pridat "Z počítače"; adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 1
+go 2 "" 3; shot 27-playlisty; has 27-playlisty "Oblíbené"; tap "Oblíbené" 27-playlisty; sleep 3; shot 27-oblibene; has 27-oblibene "Umělec 7"; has 27-oblibene "Umělec 6"; crash "oblíbené"
 # widget: spuštění bez otevření aplikace, i když vůbec neběží; pak auto
 front() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -q "$PKG" && fail "$1 otevřel aplikaci" ""; true; }
 hraj() { adb shell am start-foreground-service -n $PKG/.PlaybackService -a cz.marek.audioforge.HRAJ --es co "$1" >/dev/null; }

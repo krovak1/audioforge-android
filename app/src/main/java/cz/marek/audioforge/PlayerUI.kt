@@ -133,8 +133,15 @@ private fun Controls(vm: AppVM, t: Track) {
     if (!t.live) {
         Slider(drag ?: if (d > 0) (Engine.position.toFloat() / d).coerceIn(0f, 1f) else 0f, { drag = it }, enabled = d > 0,
             onValueChangeFinished = { drag?.let { Engine.seek((it * d).toLong()) }; drag = null }, modifier = Modifier.padding(top = 4.dp))
-        Row(Modifier.offset(y = (-6).dp)) {
+        Row(Modifier.offset(y = (-6).dp), verticalAlignment = Alignment.CenterVertically) {
             Text(fmt(((drag ?: -1f).takeIf { it >= 0 }?.let { (it * d).toLong() }) ?: Engine.position), fontSize = 12.sp, color = Dim)
+            Spacer(Modifier.weight(1f))
+            val fav = remember(t.id, Share.favs) { Share.isFav(t) }
+            IconButton(onClick = { Share.love(listOf(t)) }, Modifier.size(42.dp)) {
+                Icon(if (fav) Icons.Default.Favorite else Icons.Default.FavoriteBorder, if (fav) "Odebrat z oblíbených" else "Přidat k oblíbeným", tint = if (fav) Color(0xFFF472B6) else Dim)
+            }
+            Spacer(Modifier.width(18.dp))
+            IconButton(onClick = { vm.addTo = listOf(t) }, Modifier.size(42.dp)) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "Přidat do playlistu", tint = Dim) }
             Spacer(Modifier.weight(1f))
             Text(fmt(d), fontSize = 12.sp, color = Dim)
         }

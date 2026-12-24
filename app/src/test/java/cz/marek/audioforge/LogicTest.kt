@@ -124,6 +124,15 @@ class LogicTest {
     }
 
     @Test fun sdilene() {
+        val one = Ref("Já", "A", "", 100, "", "H/K/D/a.mp3")
+        val raw = Ref("", "a", "", 100, "", "K/D/a.mp3")
+        fun favs(vararg m: Shared.Favs) = Shared.Favs(Shared.joinFavs(m.map { it.songs }))
+        val pc = favs().toggled(one, 10)
+        check(pc.on(one) && pc.on(raw) && pc.list() == listOf(one) && !pc.on(Ref("Jiný", "B", "", 100, "", "H/K/D/a.mp3")) && !pc.on(Ref("", "a", "", 300, "", "Jiný/E/a.mp3")))
+        val tel = favs(pc).toggled(raw, 20)
+        check(!tel.on(one) && !favs(pc, tel).on(one) && favs(tel, pc).list().isEmpty() && favs(tel).toggled(one, 5).on(one))
+        val two = favs(favs().toggled(raw, 10), favs().toggled(one, 30))
+        check(two.songs.size == 2 && two.toggled(raw, 40).list().isEmpty())
         val fs = Shared.Files<Int>()
         fs.add("A/Album 1/CD1/01.mp3", 100, "x", 1)
         fs.add("A/Album 2/CD1/01.mp3", 150, "y", 2)

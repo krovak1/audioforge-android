@@ -76,7 +76,9 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         build()
     }
 
-    fun savedTiles() = Library.saved.map { Tile("saved", "${it.id}", it.name, listOf(plural(it.tracks.size), Home.names(it.tracks, 2)).filter { x -> x.isNotEmpty() }
+    private fun favTile() = Library.favs.takeIf { it.isNotEmpty() }?.let { Tile("fav", "fav", "Oblíbené", listOf(plural(it.size), Home.names(it, 2)).filter { x -> x.isNotEmpty() }.joinToString(" · "), it) }
+
+    fun savedTiles() = listOfNotNull(favTile()) + Library.saved.map { Tile("saved", "${it.id}", it.name, listOf(plural(it.tracks.size), Home.names(it.tracks, 2)).filter { x -> x.isNotEmpty() }
         .joinToString(" · "), it.tracks, Home.mosaic(it.tracks)) }
 
     private fun build() {

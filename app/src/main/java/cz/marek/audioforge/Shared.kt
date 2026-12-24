@@ -15,8 +15,11 @@ object Shared {
     /** Poslední čtyři části cesty; podle nich se pozná stejný soubor v počítači a v cloudu. */
     fun tail(path: String) = path.replace('\\', '/').split('/').filter { it.isNotEmpty() }.takeLast(4).joinToString("/")
 
-    /** Hledá soubor podle konce cesty: stejná složka s hudbou v počítači i v cloudu má jiný začátek, ale stejný konec. */
-    class Files<T> {
+    /**
+     * Hledá soubor podle konce cesty: stejná složka s hudbou v počítači i v cloudu má jiný začátek, ale stejný konec.
+     * [least]: kolik částí cesty se musí shodovat, když nesedí značky; [strict]: známé a různé značky se nespojí nikdy.
+     */
+    class Files<T>(private val least: Int = 1, private val strict: Boolean = false) {
         private class E<T>(val p: List<String>, val sec: Long, val key: String, val x: T)
         private val by = HashMap<String, MutableList<E<T>>>()
 
@@ -25,15 +28,52 @@ object Shared {
             by.getOrPut(p.last()) { ArrayList(1) } += E(p, sec, key, x)
         }
 
-        fun find(r: Ref): T? {
+        /** Všechny záznamy téhož souboru od nejpodobnějšího. */
+        fun all(r: Ref): List<T> {
             val p = fold(r.file).split('/')
-            val c = (if (p.last().isEmpty()) null else by[p.last()]) ?: return null
-            fun same(q: List<String>): Int { var n = 0; while (n < minOf(p.size, q.size) && p[p.size - 1 - n] == q[q.size - 1 - n]) n++; return n }
-            val e = c.maxWithOrNull(compareBy({ same(it.p) }, { it.key == r.key })) ?: return null
-            val n = same(e.p)
-            val near = r.sec > 0 && e.sec > 0 && kotlin.math.abs(r.sec - e.sec) <= 3
-            return if (n >= 3 || e.key == r.key || n == 2 && (near || r.sec == 0L || e.sec == 0L) || c.size == 1 && near) e.x else null
+            val c = (if (p.last().isEmpty()) null else by[p.last()]) ?: return emptyList()
+            val k = r.key
+            return c.mapNotNull { e ->
+                var n = 0
+                while (n < minOf(p.size, e.p.size) && p[p.size - 1 - n] == e.p[e.p.size - 1 - n]) n++
+                val near = r.sec > 0 && e.sec > 0 && kotlin.math.abs(r.sec - e.sec) <= 3
+                if (e.key != k && (n < least || !e.key.startsWith("|") && !k.startsWith("|") && (strict || n < 3))) null
+                else if (n >= 3 || e.key == k || n == 2 && (near || r.sec == 0L || e.sec == 0L) || c.size == 1 && near) Triple(n, e.key == k, e.x) else null
+            }.sortedWith(compareByDescending<Triple<Int, Boolean, T>> { it.first }.thenByDescending { it.second }).map { it.third }
         }
+
+        fun find(r: Ref): T? = all(r).firstOrNull()
+    }
+
+    /** Srdíčko; vypnuté se pamatuje, aby se z jiného zařízení nevrátilo. */
+    data class Fav(val ts: Long, val on: Boolean, val ref: Ref)
+
+    /** Klíč oblíbené skladby. Bez interpreta by se „Track 01“ pletlo, proto rozhoduje složka a soubor. */
+    fun favId(r: Ref) = if (r.artist.isNotEmpty() || r.file.isEmpty()) r.key else "f:" + fold(r.file.split('/').takeLast(2).joinToString("/"))
+
+    class Favs(val songs: Map<String, Fav>) {
+        private val files = Files<String>(2, true).also { f -> songs.forEach { (i, x) -> if (x.ref.file.isNotEmpty()) f.add(x.ref.file, x.ref.sec, x.ref.key, i) } }
+
+        /** Klíče téže skladby; víc jich je, když ji jedno zařízení znalo jen podle souboru. */
+        private fun match(r: Ref) = (listOf(favId(r)) + files.all(r)).distinct().filter { it in songs }
+
+        fun on(r: Ref) = match(r).map { songs.getValue(it) }.maxWithOrNull(compareBy({ it.ts }, { it.on }))?.on == true
+
+        fun toggled(r: Ref, now: Long): Favs {
+            val m = match(r)
+            val ts = maxOf(now, m.maxOfOrNull { songs.getValue(it).ts + 1 } ?: 0)
+            val x = !on(r)
+            return Favs(songs + m.ifEmpty { listOf(favId(r)) }.associateWith { Fav(ts, x, songs[it]?.ref ?: r) })
+        }
+
+        /** Oblíbené od nejnovější. */
+        fun list() = songs.values.sortedByDescending { it.ts }.filter { it.on && on(it.ref) }.map { it.ref }
+    }
+
+    fun joinFavs(maps: List<Map<String, Fav>>): Map<String, Fav> {
+        val out = LinkedHashMap<String, Fav>()
+        for (m in maps) for ((i, x) in m) { val o = out[i]; if (o == null || x.ts > o.ts || x.ts == o.ts && x.on && !o.on) out[i] = x }
+        return out
     }
 
     fun keys(l: List<Ref>) = l.map { it.key }

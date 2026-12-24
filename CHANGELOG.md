@@ -1,5 +1,11 @@
 # Změny
 
+## 1.5.0
+
+- Srdíčko u hrající skladby: vaše vlastní oblíbené, přes připojený cloud společné s AudioForge pro počítač. Najdete je v Playlistech a na Domů, na Last.fm se neposílají.
+- Lepší doporučování: oblíbené skladby, jejich interpreti a styly mají větší váhu v Proudu, Daily Mixech a náhodných playlistech.
+- Hrající skladbu jde z přehrávače jedním klepnutím přidat do playlistu.
+
 ## 1.4.0
 
 - Pokračovat z počítače je teď malá ikonka play v horní liště vedle nastavení, takže je po ruce na všech kartách a nezabírá místo na Domů.

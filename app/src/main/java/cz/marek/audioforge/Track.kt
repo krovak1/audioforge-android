@@ -10,6 +10,7 @@ data class Track(
     val genre: String = "", val dir: String = "", val size: Long = 0, val mtime: Long = 0, val added: Long = 0,
     val plays: Int = 0, val last: Long = 0, val tagged: Boolean = true,
     /** V souboru chybí interpret nebo název. */ val bare: Boolean = false, val logo: String = "",
+    /** Má srdíčko. */ val fav: Boolean = false,
 ) {
     val live get() = src == RADIO
     val cloud get() = src != LOCAL && src != RADIO
