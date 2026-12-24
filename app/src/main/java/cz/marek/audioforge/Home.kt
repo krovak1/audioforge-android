@@ -258,43 +258,64 @@ object Home {
         val pool = songs(all)
         val themes = themes(pool).map { it to rng.nextDouble().pow(1 / it.tracks.sumOf { t -> 1.0 + 2 * min(t.plays, 20) }.pow(.5)) }
             .sortedByDescending { it.second }.map { it.first }
-        val used = HashSet<String>()
+        val used = HashMap<String, Int>()
         val per = HashMap<String, Int>()
-        val out = ArrayList<Mix>()
-        // nejdřív každý styl nejvýš dvakrát, až pak další období téhož stylu
-        for (cap in listOf(1, 2, MIXES)) for (x in themes) {
+        val out = ArrayList<Pair<String, Mix>>()
+        fun take(l: List<Track>, style: String, name: String, n: Int = MIX_LEN, loose: Boolean = false) {
+            val m = pick(l, n, rng, now, loose)
+            m.forEach { used.merge(it.id, 1, Int::plus) }
+            per.merge(style, 1, Int::plus)
+            out += style to Mix(name, m.map { it.id })
+        }
+        // nejdřív každý styl jednou, pak víckrát stejný styl s jinými skladbami, nakonec i menší výběry
+        for ((cap, least) in listOf(1 to MIN_MIX, 2 to MIN_MIX, MIXES to MIN_MIX, MIXES to MIN_SMALL)) for (x in themes) {
             if (out.size == MIXES) break
             if ((per[x.style] ?: 0) >= cap) continue
             val free = x.tracks.filter { it.id !in used }
-            if (variety(free) < MIN_MIX) continue
-            val m = pick(free, MIX_LEN, rng, now)
-            used += m.map { it.id }
-            per.merge(x.style, 1, Int::plus)
-            out += Mix(x.name, m.map { it.id })
+            if (variety(free) >= least) take(free, x.style, x.name)
         }
-        // malá knihovna, nebo hudba bez žánrů a roků: raději něco než nic
-        while (out.size < MIXES) {
+        // pořád málo: stejný styl znovu, přednost mají skladby, které dnes ještě v žádném mixu nejsou
+        val big = themes.filter { variety(it.tracks) >= MIN_MIX }
+        if (big.isNotEmpty()) for (i in 0 until MIXES - out.size) {
+            val x = big[i % big.size]
+            val l = x.tracks.shuffled(rng).sortedBy { used[it.id] ?: 0 }
+            take(l.take(maxOf(60, l.size / 2)), x.style, x.name, 30, true)
+        }
+        // hudba bez žánrů a roků nebo úplně malá knihovna: raději něco než nic
+        while (themes.isEmpty() && out.size < MIXES) {
             val free = pool.filter { it.id !in used }
-            if (out.isNotEmpty() && themes.isNotEmpty() || variety(free) < MIN_MIX && free.size < 8) break
-            val m = pick(free, MIX_LEN, rng, now, variety(free) < MIN_MIX)
-            used += m.map { it.id }
-            out += Mix("", m.map { it.id })
+            if (variety(free) < MIN_MIX && free.size < 8) break
+            take(free, "", "", loose = variety(free) < MIN_MIX)
         }
-        return out
+        val order = out.map { it.first }.distinct()         // mixy stejného stylu vedle sebe
+        return out.sortedBy { order.indexOf(it.first) }.map { it.second }
     }
 
-    /** Téma mixu: jeden styl, a když je hudby dost, i jedno období. */
+    /** Téma mixu; [style] je skupina, do které patří i užší žánr. */
     class Theme(val style: String, val name: String, val tracks: List<Track>)
 
-    fun themes(pool: List<Track>): List<Theme> {
-        val st = styles(pool)
+    private const val MIN_SMALL = 15
+    private const val OLD = 1980            // starší pop a rock jsou Oldies
+
+    /** Styl, jeho období, užší žánr (Eurodance v Taneční) a Oldies. Různé styly se v jednom tématu nesejdou, jen Oldies berou starý pop i rock. */
+    fun themes(all: List<Track>): List<Theme> {
+        val st = styles(all)
         val out = ArrayList<Theme>()
-        for ((style, l) in pool.groupBy { st[it.id].orEmpty() }.toSortedMap()) {
+        val old = all.filter { t -> (t.year.toIntOrNull() ?: 0) in 1901 until OLD && st[t.id] in setOf("Pop", "Rock", "") }
+        val oldies = variety(old) >= MIN_SMALL
+        if (oldies) out += Theme("Oldies", "Oldies", old)
+        val gone = if (oldies) old.mapTo(HashSet()) { it.id } else emptySet<String>()
+        for ((style, l) in all.filter { it.id !in gone }.groupBy { st[it.id].orEmpty() }.toSortedMap()) {
             fun name(d: Int?) = listOfNotNull(style.ifEmpty { null }, d?.let { decadeName(it) }).joinToString(" · ")
-            val dec = decades(l).filter { variety(it.value) >= MIN_MIX }
+            val dec = decades(l).filter { variety(it.value) >= MIN_MIX }.toSortedMap()
             dec.forEach { (d, x) -> out += Theme(style, name(d), x) }
-            val rest = if (dec.isEmpty()) l else l.toHashSet().let { r -> dec.values.forEach { r.removeAll(it.toSet()) }; l.filter { it in r } }
-            if (style.isNotEmpty() && variety(rest) >= MIN_MIX) out += Theme(style, style, rest)
+            if (style.isEmpty()) continue
+            val inDec = dec.values.flatten().mapTo(HashSet()) { it.id }
+            val rest = l.filter { it.id !in inDec }
+            if (variety(rest) >= MIN_SMALL) out += Theme(style, style, rest)
+            // „Rock“ ve stylu Rock není nic navíc
+            for ((k, v) in genres(l).toSortedMap()) if (k != fold(style) && style(v.first) == style && v.second.size < .9 * l.size && variety(v.second) >= MIN_MIX)
+                out += Theme(style, v.first, v.second)
         }
         return out
     }

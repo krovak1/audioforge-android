@@ -17,14 +17,14 @@ object Quick {
     fun daily(all: List<Track>, today: String): List<Home.Mix> {
         val o = runCatching { JSONObject(prefs.str("daily", "{}")) }.getOrDefault(JSONObject())
         // když hudby mezitím hodně přibylo (připojený cloud, čtou se značky), vznikne výběr znovu z celku
-        if (o.optString("day") == today && all.size <= o.optInt("of") * GROWN) {
+        if (o.optString("day") == today && o.optInt("v") == 2 && all.size <= o.optInt("of") * GROWN) {
             val a = o.optJSONArray("mixes") ?: JSONArray()
             val m = (0 until a.length()).map { a.getJSONObject(it) }.map { x -> x.getJSONArray("ids").let { i -> Home.Mix(x.optString("name"), (0 until i.length()).map(i::getString)) } }
             val have = all.mapTo(HashSet()) { it.id }
             if (m.isNotEmpty() && m.all { x -> x.ids.count { it in have } >= x.ids.size * .7 }) return m
         }
         val m = Home.makeDaily(all, today, System.currentTimeMillis())
-        prefs.put("daily", JSONObject().put("day", today).put("of", all.size).put("mixes", JSONArray(m.map { JSONObject().put("name", it.name).put("ids", JSONArray(it.ids)) })).toString())
+        prefs.put("daily", JSONObject().put("day", today).put("v", 2).put("of", all.size).put("mixes", JSONArray(m.map { JSONObject().put("name", it.name).put("ids", JSONArray(it.ids)) })).toString())
         return m
     }
 

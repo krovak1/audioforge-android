@@ -50,14 +50,20 @@ class LogicTest {
         // každý mix drží jeden styl
         val st = Home.styles(all)
         for (d in 0 until 40) Home.makeDaily(all, "s$d", 5).forEach { m ->
-            eq(m.ids.map { st.getValue(it) }.toSet().size, 1); yes(m.name.isNotEmpty()) }
-        yes(Home.makeDaily(all, "x", 5).map { it.name }.toSet().size >= 5, "různé styly")
+            val k = m.ids.map { st.getValue(it) }.toSet()
+            yes(k.size == 1 || m.name == "Oldies" && setOf("Rock", "Pop", "").containsAll(k), "$k v ${m.name}"); yes(m.name.isNotEmpty()) }
+        yes(Home.makeDaily(all, "x", 5).map { it.name }.toSet().size >= 4, "různé styly")
+        // jediný styl v knihovně: pořád šest mixů, i když se skladby začnou opakovat
+        val metal = (0 until 260).map { Track("m$it", title = "M$it", artist = "M${it / 10}", album = "M${it / 10}", genre = "Metal", duration = 200_000) }
+        Home.makeDaily(metal, "x", 5).let { m -> eq(m.map { it.name }, List(6) { "Metal" }); eq(m.map { it.ids.toSet() }.toSet().size, 6) }
         eq(listOf("Eurodance", "Heavy Metal", "Pop Rock", "Dance-Pop", "Hip-Hop/Rap", "Other", "Vocal Trance", "Synthpop", "Therapy", "Alternative Rock", "(17)", "R&B").map { Home.style(it) },
             listOf("Taneční", "Metal", "Rock", "Taneční", "Hip-hop a R&B", "", "Taneční", "Pop", "Therapy", "Rock", "(17)", "Hip-hop a R&B"))
         eq(Home.styles(listOf(Track("1", artist = "A", genre = "House"), Track("2", artist = "A"), Track("3", artist = "B")))["2"], "Taneční")
         // rok rozdělí velký styl na období
         val rock = (0 until 200).map { Track("r$it", title = "R$it", artist = "B${it / 2}", album = "X$it", genre = "Rock", year = if (it < 100) "1994" else "2005", duration = 200_000) }
         eq(Home.themes(rock).map { it.name }, listOf("Rock · 1990–1999", "Rock · 2000–2009"))
+        eq(Home.themes(rock.map { it.copy(year = "1968") }).map { it.name }, listOf("Oldies"))
+        yes(Home.themes(rock.map { it.copy(genre = if (it.year == "1994") "Eurodance" else "House", year = "") }).map { it.name }.containsAll(listOf("Taneční", "Eurodance", "House")), "užší žánry")
         // hudba bez žánrů i roků nezůstane bez mixů
         yes(Home.makeDaily(rock.map { it.copy(genre = "", year = "") }, "x", 5).size >= 3)
         eq(Home.makeDaily(all, "x", 5).map { it.ids }, Home.makeDaily(all, "x", 5).map { it.ids })
