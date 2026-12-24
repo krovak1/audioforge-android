@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 5
-        versionName = "1.2.2"
+        versionName = "1.4.0"
     }
 
     // Vlastní klíč z tajných proměnných GitHubu, jinak ladicí klíč stroje, který sestavuje (viz README).

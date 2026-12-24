@@ -1,6 +1,6 @@
 # Změny
 
-## 1.2.2
+## 1.4.0
 
 - Pokračovat z počítače je teď malá ikonka play v horní liště vedle nastavení, takže je po ruce na všech kartách a nezabírá místo na Domů.
 - Domů už nemá velké karty Náhodné album a Náhodný playlist. Náhodná alba mají svou řadu a místo playlistu je Proud a Daily Mix.
