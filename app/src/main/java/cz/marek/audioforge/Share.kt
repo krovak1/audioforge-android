@@ -246,7 +246,7 @@ object Share {
     private var pulled = 0L
 
     /** Co naposledy hrálo jinde, pro popisek tlačítka. */
-    class Offer(val pc: Boolean, val label: String)
+    class Offer(val pc: Boolean)
     var offer by mutableStateOf<Offer?>(null); private set
     var busy by mutableStateOf(false); private set
 
@@ -256,8 +256,7 @@ object Share {
 
     private fun latest(): JSONObject? {
         val d = others("fronta").maxByOrNull { it.optLong("ts") }
-        val x = d?.let { refs(it.optJSONArray("songs")).getOrNull(it.optInt("index")) }
-        App.ui { offer = x?.let { Offer(d.optString("type") == "pc", name(it.artist, it.title)) } }
+        App.ui { offer = d?.let { Offer(it.optString("type") == "pc") } }
         return d
     }
 

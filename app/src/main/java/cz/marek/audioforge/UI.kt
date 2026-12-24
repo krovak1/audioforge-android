@@ -239,11 +239,14 @@ fun MainPane(vm: AppVM) {
                 IconButton(onClick = { search = false; if (vm.query.isNotEmpty()) { vm.query = ""; if (vm.tab == 4) vm.loadRadio("") } }) { Icon(Icons.Default.Close, "Zavřít hledání", tint = Dim) }
             } else {
                 Image(painterResource(R.drawable.ic_fg), null, Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(accentBrush()).scale(1.35f))
-                val narrow = LocalConfiguration.current.screenWidthDp < 360
-                Text("AudioForge", fontWeight = FontWeight.Bold, fontSize = if (narrow) 13.sp else 19.sp, letterSpacing = 0.sp, softWrap = false, maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.weight(1f).padding(start = if (narrow) 6.dp else 10.dp))
-                IconButton(onClick = { search = true }) { Icon(Icons.Default.Search, "Hledat", tint = Dim) }
+                val wide = LocalConfiguration.current.screenWidthDp
+                val small = Modifier.size(if (wide < 400) 42.dp else 46.dp)
+                // na úzkém displeji mají ikony přednost před názvem
+                if (wide < 350) Spacer(Modifier.weight(1f)) else Text("AudioForge", fontWeight = FontWeight.Bold, fontSize = if (wide < 400) 15.sp else 19.sp, letterSpacing = 0.sp, softWrap = false, maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.weight(1f).padding(start = if (wide < 400) 7.dp else 10.dp))
+                ResumeButton(small)
+                IconButton(onClick = { search = true }, small) { Icon(Icons.Default.Search, "Hledat", tint = Dim) }
                 Box {
-                    IconButton(onClick = { viewMenu = true }) { Icon(viewIcon(vm.view), "Velikost", tint = Dim) }
+                    IconButton(onClick = { viewMenu = true }, small) { Icon(viewIcon(vm.view), "Velikost", tint = Dim) }
                     DropdownMenu(viewMenu, { viewMenu = false }) {
                         VIEWS.forEach { (k, n) ->
                             DropdownMenuItem({ Text(n, fontWeight = if (vm.view == k) FontWeight.Bold else FontWeight.Normal) }, { vm.pickView(k); viewMenu = false },
@@ -256,10 +259,10 @@ fun MainPane(vm: AppVM) {
                         }
                     }
                 }
-                IconButton(onClick = { if (Library.scanning) Library.cancel() else Library.scan(vm.allowed) }) {
+                IconButton(onClick = { if (Library.scanning) Library.cancel() else Library.scan(vm.allowed) }, small) {
                     if (Library.scanning) Icon(Icons.Default.Stop, "Zastavit", tint = Accent) else Icon(Icons.Default.Refresh, "Aktualizovat knihovnu", tint = Dim)
                 }
-                IconButton(onClick = { vm.settingsOpen = true }) { Icon(Icons.Default.Settings, "Nastavení", tint = Dim) }
+                IconButton(onClick = { vm.settingsOpen = true }, small) { Icon(Icons.Default.Settings, "Nastavení", tint = Dim) }
             }
         }
         // vlastní obsah záložky místo text = …: ten má široké okraje a pět záložek by se na telefon nevešlo
@@ -310,7 +313,6 @@ fun HomeTab(vm: AppVM) {
     var edit by remember { mutableStateOf(false) }
     if (Library.all.isEmpty() && Library.saved.isEmpty()) return Welcome(vm)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item(key = "pokracovat") { ResumeButton(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp)) }
         item(key = "nahodne") {
             val a = vm.album
             val p = vm.playlist
@@ -332,16 +334,12 @@ fun HomeTab(vm: AppVM) {
     if (edit) HomeEdit(vm) { edit = false }
 }
 
-/** Malé tlačítko: pustí hudbu tam, kde skončila v počítači. */
+/** Ikonka v horní liště: pustí hudbu tam, kde skončila v počítači. */
 @Composable
 fun ResumeButton(modifier: Modifier) {
-    val o = Share.offer
-    FilledTonalButton(onClick = { Share.resume() }, modifier.heightIn(min = 38.dp), enabled = !Share.busy, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 5.dp)) {
-        if (Share.busy) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Computer, null, Modifier.size(18.dp))
-        Column(Modifier.padding(start = 9.dp)) {
-            Text(if (o == null || o.pc) "Pokračovat z počítače" else "Pokračovat z jiného zařízení", fontSize = 13.sp)
-            if (o != null) Text(o.label, fontSize = 11.sp, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+    IconButton(onClick = { Share.resume() }, modifier, enabled = !Share.busy) {
+        if (Share.busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        else Icon(Icons.Default.Computer, if (Share.offer?.pc != false) "Pokračovat z počítače" else "Pokračovat z jiného zařízení", tint = Dim)
     }
 }
 

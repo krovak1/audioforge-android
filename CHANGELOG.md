@@ -1,5 +1,9 @@
 # Změny
 
+## 1.2.2
+
+- Pokračovat z počítače je teď malá ikonka v horní liště vedle hledání, takže je po ruce na všech kartách a nezabírá místo na Domů.
+
 ## 1.2.1
 
 - Tlačítko Pokračovat z počítače na kartě Domů: pustí hudbu tam, kde jste v počítači skončili, i když tady zrovna hraje něco jiného. Když to nejde, řekne proč.
