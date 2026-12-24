@@ -44,7 +44,7 @@ jobs:
   emulator:
     needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy: { fail-fast: false, matrix: { api: [34, 28] } }
     steps:
       - uses: actions/checkout@v4

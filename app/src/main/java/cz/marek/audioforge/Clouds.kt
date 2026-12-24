@@ -198,7 +198,6 @@ object Clouds {
 
     /** Přihlášení v prohlížeči (PKCE). */
     fun connectOne(old: Account? = null, open: (String) -> Unit, cancelled: () -> Boolean): Account {
-        val scope = if (old != null) SCOPES_W else SCOPES
         val verifier = random(48)
         val state = random(16)
         val hash = Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
@@ -206,16 +205,16 @@ object Clouds {
         val q = listen(0, "OneDrive", cancelled) {
             back = it
             open(Uri.parse("$AUTHORITY/authorize").buildUpon().appendQueryParameter("client_id", CLIENT_ID).appendQueryParameter("response_type", "code")
-                .appendQueryParameter("redirect_uri", back).appendQueryParameter("response_mode", "query").appendQueryParameter("scope", scope)
+                .appendQueryParameter("redirect_uri", back).appendQueryParameter("response_mode", "query").appendQueryParameter("scope", SCOPES_W)
                 .appendQueryParameter("state", state).appendQueryParameter("code_challenge", hash).appendQueryParameter("code_challenge_method", "S256")
                 .appendQueryParameter("prompt", "select_account").build().toString())
         }
         check(q, state)
         val id = old?.id ?: newId()
         keep(id, token(mapOf("client_id" to CLIENT_ID, "grant_type" to "authorization_code", "code" to q.getQueryParameter("code").orEmpty(), "redirect_uri" to back,
-            "code_verifier" to verifier, "scope" to scope)))
+            "code_verifier" to verifier, "scope" to SCOPES_W)))
         if (old != null) return (get(id) ?: old).copy(write = true).also { save(it) }
-        val tmp = Account(id, "onedrive", "OneDrive", "", "")
+        val tmp = Account(id, "onedrive", "OneDrive", "", "", write = true)
         val who = runCatching { graph(tmp, "$GRAPH/me/drive?\$select=owner").getJSONObject("owner").getJSONObject("user").optString("displayName") }
             .getOrDefault("")
         return tmp.copy(user = who).also { save(it) }
@@ -344,7 +343,7 @@ object Clouds {
     /** Zapomene přímou adresu: vypršela, nebo ji pCloud vydal pro jinou IP adresu (přechod z Wi-Fi na data). Vrací, jestli nějaká byla. */
     fun forget(id: String) = links.remove(id) != null
 
-    // --- historie poslechu: jediné, co aplikace do cloudu zapisuje, a jen když to uživatel zapne ---
+    // --- historie poslechu: jediné, co aplikace do cloudu zapisuje, v nastavení to jde vypnout ---
     private const val APPROOT = "$GRAPH/me/drive/special/approot"
     private val JSON = "application/json".toMediaType()
 

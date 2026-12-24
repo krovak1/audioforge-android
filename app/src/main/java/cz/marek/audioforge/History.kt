@@ -104,34 +104,46 @@ object History {
         return out
     }
 
-    /** Účet pro společnou historii; prázdný = jen v telefonu. */
+    /** Kam se historie ukládá: vybraný účet, jinak ten připojený; pCloud má přednost před OneDrivem a WebDAVem, stejně jako na počítači. */
+    fun target(l: List<Account> = Clouds.all()): Account? {
+        if (account == OFF) return null
+        l.firstOrNull { it.id == account }?.let { return it }
+        return l.filter { it.type != "onedrive" || it.write }.minByOrNull { if (it.type == "pcloud" || "pcloud.com" in it.url) 0 else if (it.type == "onedrive") 1 else 2 }
+    }
+
+    const val OFF = "off"
+
     fun pick(id: String) {
         account = id
         prefs.put("hist_acc", id)
         status = ""
-        App.scope.launch(Dispatchers.IO) {
-            // u jiného účtu se nahraje všechno znovu a cizí soubory z toho starého se zahodí
-            dir.listFiles().orEmpty().forEach { f -> NAME.matchEntire(f.name)?.let { if (it.groupValues[1] != device) f.delete() } }
-            prefs.put("hist_dirty", dir.listFiles().orEmpty().mapNotNull { NAME.matchEntire(it.name)?.groupValues?.get(2) }.distinct().joinToString(","))
-            App.ui { version++ }
-            sync(true)
-        }
+        sync(true)
+    }
+
+    /** Jiný cloud než minule: nahraje se do něj všechno znovu a cizí soubory z toho starého se zahodí. */
+    private fun moved(id: String): Boolean {
+        if (prefs.str("hist_used") == id) return false
+        prefs.put("hist_used", id)
+        dir.listFiles().orEmpty().forEach { f -> NAME.matchEntire(f.name)?.let { if (it.groupValues[1] != device) f.delete() } }
+        prefs.put("hist_dirty", dir.listFiles().orEmpty().mapNotNull { NAME.matchEntire(it.name)?.groupValues?.get(2) }.distinct().joinToString(","))
+        return true
     }
 
     /** Nahraje vlastní změny a stáhne soubory ostatních zařízení. Bez [now] nejvýš jednou za čtvrt hodiny. */
     fun sync(now: Boolean = false) {
-        val id = account
-        if (id.isEmpty() || !now && System.currentTimeMillis() - synced < 900_000) return
+        if (!now && System.currentTimeMillis() - synced < 900_000) return
         if (!now && App.ctx.getSystemService(ConnectivityManager::class.java)?.activeNetwork == null) return
         synced = System.currentTimeMillis()
         App.scope.launch(Dispatchers.IO) {
             lock.withLock {
-                val a = Clouds.get(id) ?: return@withLock App.ui { account = ""; prefs.put("hist_acc", "") }
+                val a = target()
+                val other = moved(a?.id.orEmpty())
+                if (a == null) return@withLock App.ui { if (other) version++; status = "" }
                 if (now) App.ui { status = "Synchronizuji…" }
                 val r = runCatching { exchange(a) }
                 App.ui {
-                    if (r.getOrDefault(false)) version++
-                    status = r.exceptionOrNull()?.let { "Nepovedlo se: ${it.message ?: it}" } ?: "Synchronizováno, zařízení: ${1 + others()}"
+                    if (other || r.getOrDefault(false)) version++
+                    status = r.exceptionOrNull()?.let { "Nepovedlo se: ${it.message ?: it}" } ?: "${a.name}: synchronizováno, zařízení: ${1 + others()}"
                 }
             }
         }
@@ -161,7 +173,7 @@ object History {
             if (f.exists() && f.length() == e.size && y.toInt() < year - 1) continue
             val b = Clouds.historyGet(a, e.name)
             if (f.exists() && f.readBytes().contentEquals(b)) continue
-            parse(String(b))                    // poškozený soubor se neuloží
+            if (runCatching { parse(String(b)) }.isFailure) continue        // poškozený soubor jiného zařízení ostatní nezdrží
             f.writeBytes(b)
             changed = true
         }

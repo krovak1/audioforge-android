@@ -2,7 +2,7 @@
 
 ## 1.1.0
 
-- Měsíční a roční přehled: každý měsíc vznikne „Best of“ minulého měsíce a každý rok „Best of“ minulého roku. Historie může být přes cloud společná s AudioForge pro počítač.
+- Měsíční a roční přehled: každý měsíc vznikne „Best of“ minulého měsíce a každý rok „Best of“ minulého roku. Historie se sama ukládá do připojeného cloudu, takže je společná s AudioForge pro počítač. V Nastavení jde vypnout.
 - Prolínání skladeb: konec jedné se překryje se začátkem další. Délku 1–12 sekund nebo vypnutí najdete v Nastavení.
 
 ## 1.0.0

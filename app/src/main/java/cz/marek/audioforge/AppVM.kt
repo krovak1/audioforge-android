@@ -218,7 +218,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) { runCatching { Clouds.addDav(name, url, user, password) } }
             connecting = false
-            r.onSuccess { accounts = Clouds.all(); done(); openCloud(it) }.onFailure { cloudError = it.message ?: "$it" }
+            r.onSuccess { accounts = Clouds.all(); done(); openCloud(it); History.sync(true) }.onFailure { cloudError = it.message ?: "$it" }
         }
     }
 
@@ -235,13 +235,13 @@ class AppVM(app: Application) : AndroidViewModel(app) {
             } }
             if (me != oneJob) return@launch
             connecting = false
-            r.onSuccess { accounts = Clouds.all(); openCloud(it) }.onFailure { e -> e.message?.takeIf { it.isNotEmpty() }?.let { cloudError = it } }
+            r.onSuccess { accounts = Clouds.all(); openCloud(it); History.sync(true) }.onFailure { e -> e.message?.takeIf { it.isNotEmpty() }?.let { cloudError = it } }
         }
     }
 
     /** Společná historie poslechu. OneDrive potřebuje jednou povolit vlastní složku aplikace. */
     fun pickHistory(a: Account?, open: (String) -> Unit) {
-        if (a == null || a.type != "onedrive" || a.write) return History.pick(a?.id.orEmpty())
+        if (a == null || a.type != "onedrive" || a.write) return History.pick(a?.id ?: History.OFF)
         val me = ++oneJob
         connecting = true
         viewModelScope.launch {
@@ -261,7 +261,6 @@ class AppVM(app: Application) : AndroidViewModel(app) {
 
     fun removeAccount(a: Account) = viewModelScope.launch {
         openCloud(null)
-        if (History.account == a.id) History.pick("")
         withContext(Dispatchers.IO) {
             Library.cancel()
             Clouds.remove(a.id)
@@ -269,6 +268,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
             Library.load()
         }
         accounts = Clouds.all()
+        History.sync(true)
     }
 
     fun toggleRoot(a: Account, p: String) {

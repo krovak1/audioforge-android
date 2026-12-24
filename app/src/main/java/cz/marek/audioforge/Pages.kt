@@ -62,7 +62,7 @@ fun CloudTab(vm: AppVM) {
         item {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).border(1.dp, Border, RoundedCornerShape(16.dp)).padding(16.dp)) {
                 Text("Připojit cloud", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text("AudioForge hudbu jen čte, na souborech nic nemění.", fontSize = 12.sp, color = Dim, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+                Text("Hudbu AudioForge jen čte. Do složky AudioForge si ukládá historii poslechu pro měsíční přehledy, vypnout ji jde v Nastavení.", fontSize = 12.sp, color = Dim, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
                 if (vm.connecting && !dav) Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     Text("Dokončete přihlášení v prohlížeči…", Modifier.weight(1f).padding(start = 12.dp), fontSize = 13.sp)
@@ -303,20 +303,21 @@ private fun CarPanel() {
     }
 }
 
-/** Společná historie poslechu mobilu a počítače. Bez zapnutí se do cloudu nic nezapisuje. */
+/** Společná historie poslechu mobilu a počítače; sama se ukládá do připojeného cloudu. */
 @Composable
 private fun HistoryPanel(vm: AppVM) {
     val uri = LocalUriHandler.current
+    val at = History.target(vm.accounts)
     Sect("Měsíční a roční přehled")
-    Text("Best of se skládá z toho, co opravdu dohrajete. Aby měl mobil i počítač jeden společný, vyberte na obou stejný účet v cloudu. Uloží se jen interpret, název, album, počet přehrání a doba poslechu, do složky ${History.DIR}.", fontSize = 12.sp, color = Dim)
+    Text("Best of se skládá z toho, co opravdu dohrajete. Aby byl na mobilu i počítači stejný, ukládá se historie do složky ${History.DIR} ve vašem připojeném cloudu: jen interpret, název, album, počet přehrání a doba poslechu.", fontSize = 12.sp, color = Dim)
+    if (vm.accounts.isEmpty()) return Text("Zatím jen v telefonu. Cloud připojíte na kartě Cloud.", fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(History.account.isEmpty(), { vm.pickHistory(null) {} }, { Text("Jen v telefonu") })
         vm.accounts.forEach { a ->
-            FilterChip(History.account == a.id, { vm.pickHistory(a) { u -> runCatching { uri.openUri(u) }.onFailure { vm.cancelOne() } } }, { Text(if (vm.accounts.count { it.name == a.name } > 1) "${a.name} (${a.user})" else a.name) })
+            FilterChip(at?.id == a.id, { vm.pickHistory(a) { u -> runCatching { uri.openUri(u) }.onFailure { vm.cancelOne() } } }, { Text(if (vm.accounts.count { it.name == a.name } > 1) "${a.name} (${a.user})" else a.name) })
         }
+        FilterChip(at == null, { vm.pickHistory(null) {} }, { Text("Jen v telefonu") })
     }
-    if (vm.accounts.isEmpty()) Text("Cloud připojíte na kartě Cloud.", fontSize = 12.sp, color = Dim)
-    if (History.account.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+    if (at != null) Row(verticalAlignment = Alignment.CenterVertically) {
         Text(History.status, Modifier.weight(1f), fontSize = 12.sp, color = if (History.status.startsWith("Nepovedlo")) Bad else Dim)
         TextButton(onClick = { History.sync(true) }) { Text("Synchronizovat") }
     }
