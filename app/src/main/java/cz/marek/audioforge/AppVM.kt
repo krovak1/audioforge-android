@@ -351,7 +351,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     fun star(s: Station) { Radio.toggle(s); favs = Radio.favorites() }
 
     // --- playlisty ---
-    private fun db(f: (Db) -> Unit) { viewModelScope.launch(Dispatchers.IO) { f(App.db); Library.load() } }
+    private fun db(f: (Db) -> Unit) { viewModelScope.launch(Dispatchers.IO) { f(App.db); Library.load(); Share.listsChanged() } }
     fun newList(name: String, l: List<Track>) = db { d -> d.setList(d.newList(name.trim().ifEmpty { "Playlist" }), l) }
     fun addToList(id: Long, l: List<Track>) = db { d -> Library.saved.firstOrNull { it.id == id }?.let { d.setList(id, it.tracks + l) } }
     fun setList(id: Long, l: List<Track>) = db { it.setList(id, l) }

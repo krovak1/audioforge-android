@@ -55,6 +55,8 @@ class MainActivity : ComponentActivity() {
         }
         if (BuildConfig.DEBUG) i?.getIntExtra("konec", 0)?.takeIf { it > 0 }?.let { Engine.seek(Engine.duration - it * 1000L) }
         if (BuildConfig.DEBUG) i?.getStringExtra("historie")?.let { k -> Clouds.all().firstOrNull { it.type == k }?.let { vm.pickHistory(it) {} } }
+        if (BuildConfig.DEBUG && i?.getBooleanExtra("fronta", false) == true) Widgets.main.launch { Share.pullQueue(true) }
+        if (BuildConfig.DEBUG && i?.getBooleanExtra("sync", false) == true) History.sync(true)
         if (BuildConfig.DEBUG) i?.getStringExtra("auto")?.let { Car.choose(it, true) }
         if (BuildConfig.DEBUG) i?.getStringExtra("velikost")?.let { vm.pickView(it) }
         if (BuildConfig.DEBUG) i?.getStringExtra("hledat")?.let { vm.query = it }
@@ -70,6 +72,7 @@ class MainActivity : ComponentActivity() {
         // spojení se službou: bez něj by se přehrávání neudrželo na pozadí
         link = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         vm.permission()
+        Widgets.main.launch { Share.pullQueue() }       // třeba se mezitím hrálo na počítači
     }
 
     override fun onStop() {

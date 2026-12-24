@@ -34,7 +34,7 @@ object History {
     var account by mutableStateOf(App.prefs.str("hist_acc")); private set
     var status by mutableStateOf(""); private set
 
-    private val device: String get() = prefs.str("hist_id").ifEmpty { UUID.randomUUID().toString().take(8).also { prefs.put("hist_id", it) } }
+    val device: String get() = prefs.str("hist_id").ifEmpty { UUID.randomUUID().toString().take(8).also { prefs.put("hist_id", it) } }
     private fun name(year: String) = "historie-$device-$year.json"
     fun month(): String = YearMonth.now().toString()
 
@@ -124,6 +124,7 @@ object History {
     private fun moved(id: String): Boolean {
         if (prefs.str("hist_used") == id) return false
         prefs.put("hist_used", id)
+        Share.forget()
         dir.listFiles().orEmpty().forEach { f -> NAME.matchEntire(f.name)?.let { if (it.groupValues[1] != device) f.delete() } }
         prefs.put("hist_dirty", dir.listFiles().orEmpty().mapNotNull { NAME.matchEntire(it.name)?.groupValues?.get(2) }.distinct().joinToString(","))
         return true
@@ -140,7 +141,7 @@ object History {
                 val other = moved(a?.id.orEmpty())
                 if (a == null) return@withLock App.ui { if (other) version++; status = "" }
                 if (now) App.ui { status = "Synchronizuji…" }
-                val r = runCatching { exchange(a) }
+                val r = runCatching { exchange(a, Clouds.historyList(a)) }
                 App.ui {
                     if (other || r.getOrDefault(false)) version++
                     status = r.exceptionOrNull()?.let { "Nepovedlo se: ${it.message ?: it}" } ?: "${a.name}: synchronizováno, zařízení: ${1 + others()}"
@@ -151,10 +152,9 @@ object History {
 
     private fun others() = dir.listFiles().orEmpty().mapNotNull { NAME.matchEntire(it.name)?.groupValues?.get(1) }.filter { it != device }.distinct().size
 
-    private fun exchange(a: Account): Boolean {
+    private suspend fun exchange(a: Account, there: List<Entry>): Boolean {
         load()
         val dirty = prefs.str("hist_dirty").split(',').filter { it.isNotEmpty() }
-        val there = Clouds.historyList(a)
         for (y in dirty) {
             val f = File(dir, name(y))
             if (!f.exists()) continue
@@ -177,6 +177,6 @@ object History {
             f.writeBytes(b)
             changed = true
         }
-        return changed
+        return Share.exchange(a, there) || changed
     }
 }

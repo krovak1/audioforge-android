@@ -4,6 +4,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -16,6 +17,8 @@ object Quick {
     @Synchronized
     fun daily(all: List<Track>, today: String): List<Home.Mix> {
         val o = runCatching { JSONObject(prefs.str("daily", "{}")) }.getOrDefault(JSONObject())
+        // stejné mixy jako na zařízení, které je dnes složilo první
+        Share.mixes(all, today, if (o.optString("day") == today) o.optLong("ts") else Long.MAX_VALUE)?.let { return it }
         // když hudby mezitím hodně přibylo (připojený cloud, čtou se značky), vznikne výběr znovu z celku
         if (o.optString("day") == today && o.optInt("v") == 2 && all.size <= o.optInt("of") * GROWN) {
             val a = o.optJSONArray("mixes") ?: JSONArray()
@@ -24,7 +27,7 @@ object Quick {
             if (m.isNotEmpty() && m.all { x -> x.ids.count { it in have } >= x.ids.size * .7 }) return m
         }
         val m = Home.makeDaily(all, today, System.currentTimeMillis())
-        prefs.put("daily", JSONObject().put("day", today).put("v", 2).put("of", all.size).put("mixes", JSONArray(m.map { JSONObject().put("name", it.name).put("ids", JSONArray(it.ids)) })).toString())
+        prefs.put("daily", JSONObject().put("day", today).put("v", 2).put("ts", System.currentTimeMillis()).put("of", all.size).put("mixes", JSONArray(m.map { JSONObject().put("name", it.name).put("ids", JSONArray(it.ids)) })).toString())
         return m
     }
 
@@ -102,6 +105,7 @@ object Quick {
         val key = what.substringAfter(':', "")
         when (kind) {
             "resume", "next", "prev" -> {
+                withTimeoutOrNull(4000) { Share.pullQueue(true) }       // třeba se mezitím hrálo na počítači
                 Engine.restore()
                 if (Engine.player.mediaItemCount == 0) return play("flow")
                 if (kind == "next") Engine.next()

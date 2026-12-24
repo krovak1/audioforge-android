@@ -1,7 +1,9 @@
 # Změny
 
-## 1.1.0
+## 1.2.0
 
+- Společné s počítačem: přes připojený cloud mají mobil i AudioForge pro počítač stejné Daily Mixy a uložené playlisty včetně úprav.
+- Pokračování jinde: co přestanete poslouchat na počítači, na tom samém místě pokračuje mobil, a naopak.
 - Měsíční a roční přehled: každý měsíc vznikne „Best of“ minulého měsíce a každý rok „Best of“ minulého roku. Historie se sama ukládá do připojeného cloudu, takže je společná s AudioForge pro počítač. V Nastavení jde vypnout.
 - Prolínání skladeb: konec jedné se překryje se začátkem další. Délku 1–12 sekund nebo vypnutí najdete v Nastavení.
 

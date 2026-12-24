@@ -141,7 +141,12 @@ object Engine {
 
         override fun onPlayerError(e: PlaybackException) = failed(e)
 
-        override fun onPlayWhenReadyChanged(x: Boolean, reason: Int) { if (!x) endFade() }
+        override fun onPlayWhenReadyChanged(x: Boolean, reason: Int) {
+            if (x) return
+            endFade()
+            sync()
+            Share.pushQueue(true)
+        }
         override fun onPlaybackSuppressionReasonChanged(reason: Int) { if (reason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) endFade() }
     }
 
@@ -160,6 +165,7 @@ object Engine {
         art()
         save()
         fill()
+        if (player.playWhenReady) Share.pushQueue()
     }
 
     // --- prolínání skladeb ---
@@ -333,6 +339,7 @@ object Engine {
             notedMs = heard
         }
         if (p.isPlaying && position / 1000 % 15 == 0L) save()
+        if (p.isPlaying) Share.tick()
     }
 
     private fun failed(e: PlaybackException) {
@@ -514,6 +521,17 @@ object Engine {
         }
         if (l.isEmpty()) return null
         return Saved(l.map(::item), prefs.int("q_index", 0).coerceIn(0, l.size - 1), prefs.p.getLong("q_pos", 0))
+    }
+
+    /** Fronta z jiného zařízení: připraví se na stejném místě, ale sama nehraje. */
+    fun adopt(l: List<Track>, i: Int, pos: Long, x: Boolean) {
+        endFade()
+        val p = player
+        p.playWhenReady = false
+        p.shuffleModeEnabled = false
+        p.setMediaItems(l.map(::item), i, pos)
+        flowing(x)
+        save()
     }
 
     fun one(t: Track) = Saved(listOf(item(t)), 0, 0)

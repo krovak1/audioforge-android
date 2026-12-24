@@ -113,14 +113,36 @@ adb shell input keyevent 126; sleep 3; plays "po pauze v prolínání"; popis | 
 adb shell input keyevent 88; sleep 4; plays "předchozí po prolnutí"; crash "pauza v prolínání"
 # společná historie: přes WebDAV i pCloud nahrát svou, stáhnout tu z počítače a složit Best of
 M=$(python3 -c "import datetime as d; x=d.date.today().replace(day=1)-d.timedelta(days=1); print('Best of', 'leden únor březen duben květen červen červenec srpen září říjen listopad prosinec'.split()[x.month-1], x.year)")
+python3 - <<'P'
+import datetime, json
+s = lambda n, k: [f"Umělec {n}", f"Skladba {k}", f"Deska {n}", 60, ""]
+json.dump({"v": 1, "device": "Pracovna", "type": "pc", "lists": {"z pocitace": {"name": "Z počítače", "ts": 5, "del": False, "songs": [s(3, 1), s(4, 2), ["Nikdo", "Nemám", "", 9, ""]]}}}, open("/tmp/cloud/AudioForge/playlisty-pocitac1.json", "w"))
+P
+moje() { ls /tmp/cloud/AudioForge/$1-*.json 2>/dev/null | grep -v pocitac1 | head -1; }
 for t in webdav pcloud; do
   rm -f $(ls /tmp/cloud/AudioForge/*.json | grep -v pocitac1)
   adb shell am start -n $PKG/.MainActivity --ei tab 2 --es historie $t >/dev/null; sleep 8
-  F=$(ls /tmp/cloud/AudioForge/*.json | grep -v pocitac1 | head -1); [ -n "$F" ] || { fail "Historie ($t) se nenahrála" "$(ls /tmp/cloud/AudioForge)"; continue; }
+  F=$(moje historie); [ -n "$F" ] || { fail "Historie ($t) se nenahrála" "$(ls /tmp/cloud/AudioForge)"; continue; }
   echo "HISTORIE $t: $(head -c 400 "$F")"; python3 -c "import json,sys; m=json.load(open(sys.argv[1]))['months']; assert sum(len(x) for x in m.values())>0" "$F" || fail "Historie ($t) je prázdná" ""
   shot "23-playlisty-$t"; has "23-playlisty-$t" "$M"; crash "historie $t"
 done
 tap "$M" 23-playlisty-pcloud; sleep 3; shot 24-prehled; has 24-prehled "Přehled poslechu"; has 24-prehled "Umělec 5"
+# playlist z počítače a pokračování tam, kde počítač skončil
+has 23-playlisty-pcloud "Z počítače"
+F=$(moje playlisty); python3 -c "import json,sys; l=json.load(open(sys.argv[1]))['lists']; assert len(l['z pocitace']['songs'])==3" "$F" || fail "Playlist z počítače se cestou poškodil" "$(head -c 600 "$F")"
+[ -n "$(moje mixy)" ] || fail "Daily Mixy se nenahrály" "$(ls /tmp/cloud/AudioForge)"
+adb shell input keyevent 127; sleep 5
+python3 - <<'P'
+import json, time
+json.dump({"v": 1, "device": "Pracovna", "type": "pc", "ts": int(time.time() * 1000) + 3000, "playing": False, "flow": False, "index": 2, "pos": 21000,
+  "songs": [["Nikdo", "Nemám", "", 9, ""], ["Umělec 3", "Skladba 1", "Deska 3", 60, ""], ["Umělec 3", "Skladba 3", "Deska 3", 60, ""], ["Umělec 3", "Skladba 4", "Deska 3", 60, ""]]}, open("/tmp/cloud/AudioForge/fronta-pocitac1.json", "w"))
+P
+adb shell am start -n $PKG/.MainActivity --ez fronta true --ez player true >/dev/null; sleep 6; shot 25-pokracovani; echo "POKRACOVANI: $(popis) $(stav)"
+has 25-pokracovani "Skladba 3"; has 25-pokracovani "0:21"; stav | grep -qE 'PLAYING|state=3' && fail "Převzatá fronta začala hrát sama" "$(stav)"
+adb shell input keyevent 126; sleep 6; plays "pokračování z počítače"; popis | grep -q "Umělec 3" || fail "Pokračuje něco jiného" "$(popis)"
+adb shell input keyevent 127; sleep 6; F=$(moje fronta); echo "FRONTA: $(head -c 500 "$F")"
+python3 -c "import json,sys; o=json.load(open(sys.argv[1])); assert not o['playing'] and o['pos']>21000 and o['songs'][o['index']][1]=='Skladba 3', o" "$F" || fail "Místo přehrávání se nenahrálo" ""
+crash "pokračování z počítače"
 # widget: spuštění bez otevření aplikace, i když vůbec neběží; pak auto
 front() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -q "$PKG" && fail "$1 otevřel aplikaci" ""; true; }
 hraj() { adb shell am start-foreground-service -n $PKG/.PlaybackService -a cz.marek.audioforge.HRAJ --es co "$1" >/dev/null; }

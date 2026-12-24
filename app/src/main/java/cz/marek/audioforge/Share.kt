@@ -1,0 +1,270 @@
+package cz.marek.audioforge
+
+import android.net.ConnectivityManager
+import android.net.Uri
+import android.os.Build
+import java.io.File
+import java.security.MessageDigest
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Společné Daily Mixy, playlisty a místo přehrávání mezi mobilem a počítačem. Každé zařízení píše ve složce AudioForge
+ * jen svoje soubory mixy-, playlisty- a fronta-<zařízení>.json a cizí jen čte. Stejné soubory používá verze pro počítač (share.py).
+ */
+object Share {
+    private val FILE = Regex("(mixy|playlisty|fronta)-([A-Za-z0-9]+)\\.json")
+    private const val QUEUE = 300
+    private val prefs get() = App.prefs
+    private val dir by lazy { File(App.ctx.filesDir, "sdilene").apply { mkdirs() } }
+    private val lock = Mutex()
+    private val device get() = History.device
+
+    private fun own(kind: String) = "$kind-$device.json"
+    private fun head() = JSONObject().put("v", 1).put("device", "${Build.MANUFACTURER} ${Build.MODEL}").put("type", "android")
+    private fun read(f: File) = runCatching { JSONObject(f.readText()) }.getOrNull()
+    private fun write(name: String, o: JSONObject) { File(dir, "$name.tmp").apply { writeText(o.toString()) }.renameTo(File(dir, name)) }
+    private fun others(kind: String) = dir.listFiles().orEmpty().sortedBy { it.name }
+        .filter { f -> FILE.matchEntire(f.name)?.groupValues?.let { it[1] == kind && it[2] != device } == true }.mapNotNull(::read)
+
+    // --- skladby ---
+    private fun kind(a: Account): String {
+        val host = Uri.parse(a.url).host.orEmpty()
+        return if (a.type == "onedrive") "onedrive:" else if (a.type == "pcloud" || host.endsWith("pcloud.com")) "pcloud:" else "dav:$host"
+    }
+
+    fun ref(t: Track): Ref {
+        if (t.live) return Ref("", t.title.ifEmpty { t.id }, t.logo, 0, "radio:" + t.id)
+        val r = if (t.id.startsWith("dav://")) runCatching { Clouds.split(t.id).let { (a, p) -> kind(a) + p } }.getOrDefault("") else ""
+        return Ref(t.artist, t.title, t.album, t.duration / 1000, r)
+    }
+
+    private fun json(r: Ref) = JSONArray().put(r.artist).put(r.title).put(r.album).put(r.sec).put(r.ref)
+    private fun refs(a: JSONArray?): List<Ref> = if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONArray(it) }.filter { it.length() >= 5 && it.optString(1).isNotEmpty() }
+        .map { Ref(it.optString(0), it.optString(1), it.optString(2), it.optLong(3), it.optString(4)) }
+
+    /** Hledá společnou skladbu tady: nejdřív v knihovně, pak v připojeném cloudu. */
+    class Index(l: List<Track>) {
+        private val by = HashMap<String, Track>(l.size * 2)
+        private val lib = l.associateBy { it.id }
+        private val acc = HashMap<String, Account>()
+
+        init {
+            for (t in l) if (t.title.isNotEmpty()) by.putIfAbsent(Ref(t.artist, t.title, "", 0, "").key, t)
+            Clouds.all().forEach { acc.putIfAbsent(kind(it), it) }
+        }
+
+        fun own(r: Ref) = by[r.key]
+
+        fun find(r: Ref): Track? {
+            own(r)?.let { return it }
+            val k = r.ref.substringBefore(':')
+            var p = r.ref.substringAfter(':', "")
+            if (k == "radio") return Track(p, Track.RADIO, r.title, logo = r.album)
+            var a = acc["$k:"]
+            if (k == "dav") { a = acc["dav:" + p.substringBefore('/')]; p = "/" + p.substringAfter('/', "") }
+            if (a == null || p.length < 2) return null
+            val id = Clouds.trackId(a.id, p)
+            return lib[id] ?: Track(id, a.id, r.title, r.artist, r.album, duration = r.sec * 1000)
+        }
+    }
+
+    // --- soubory ---
+    /** Jiný cloud než minule: cizí soubory pryč a vlastní nahrát znovu. */
+    fun forget() {
+        dir.listFiles().orEmpty().forEach { f -> FILE.matchEntire(f.name)?.let { if (it.groupValues[2] != device) f.delete() } }
+        for (k in listOf("mixy", "playlisty", "fronta")) prefs.put("share_$k", "")
+    }
+
+    private fun upload(a: Account, kind: String) {
+        val b = File(dir, own(kind)).takeIf { it.exists() }?.readBytes() ?: return
+        val h = MessageDigest.getInstance("SHA-1").digest(b).joinToString("") { "%02x".format(it) }
+        if (prefs.str("share_$kind") == h) return
+        Clouds.historyPut(a, own(kind), b)
+        prefs.put("share_$kind", h)
+    }
+
+    private fun fetch(a: Account, there: List<Entry>, vararg kinds: String): Boolean {
+        var changed = false
+        for (e in there) {
+            val (k, dev) = FILE.matchEntire(e.name)?.destructured ?: continue
+            if (dev == device || k !in kinds || e.size > 20_000_000) continue
+            val b = Clouds.historyGet(a, e.name)
+            val f = File(dir, e.name)
+            if (runCatching { JSONObject(String(b)) }.isFailure || f.exists() && f.readBytes().contentEquals(b)) continue
+            f.writeBytes(b)
+            changed = true
+        }
+        return changed
+    }
+
+    /** Daily Mixy a playlisty; vrací, jestli se změnilo něco na Domů. */
+    suspend fun exchange(a: Account, there: List<Entry>): Boolean = lock.withLock {
+        Quick.ready()
+        val all = Library.all
+        val x = fetch(a, there, "mixy", "playlisty")
+        Quick.daily(Home.source(all, prefs.str("home_from", "prefer"), LocalDate.now().toString()), LocalDate.now().toString())
+        publishMixes()
+        val y = lists(all)
+        upload(a, "mixy")
+        upload(a, "playlisty")
+        if (y) Library.load()
+        x || y
+    }
+
+    // --- Daily Mixy ---
+    private fun publishMixes() {
+        val o = runCatching { JSONObject(prefs.str("daily", "{}")) }.getOrNull() ?: return
+        val a = o.optJSONArray("mixes") ?: return
+        if (o.optLong("ts") == 0L) return
+        val by = Library.by
+        write(own("mixy"), head().put("day", o.optString("day")).put("ts", o.optLong("ts")).put("mixes", JSONArray((0 until a.length()).map { a.getJSONObject(it) }.map { m ->
+            val ids = m.getJSONArray("ids")
+            JSONObject().put("name", m.optString("name")).put("songs", JSONArray((0 until ids.length()).mapNotNull { by[ids.getString(it)] }.map { json(ref(it)) }))
+        })))
+    }
+
+    /** Dnešní mixy ze zařízení, které je složilo první, pokud je tu z nich dost skladeb. */
+    fun mixes(all: List<Track>, today: String, ts: Long): List<Home.Mix>? {
+        val c = others("mixy").filter { it.optString("day") == today && it.optLong("ts") in 1 until ts }.minByOrNull { it.optLong("ts") }?.optJSONArray("mixes") ?: return null
+        val ix = Index(all)
+        val out = (0 until c.length()).mapNotNull { c.optJSONObject(it) }.map { m ->
+            val l = refs(m.optJSONArray("songs"))
+            val ids = l.mapNotNull { ix.own(it)?.id }.distinct()
+            if (ids.size < minOf(15, l.size)) return null         // knihovny se moc liší, zůstanou vlastní mixy
+            Home.Mix(m.optString("name"), ids)
+        }
+        return out.ifEmpty { null }
+    }
+
+    // --- playlisty ---
+    private fun parse(o: JSONObject?): Map<String, Shared.PL> {
+        val l = o?.optJSONObject("lists") ?: return emptyMap()
+        return l.keys().asSequence().mapNotNull { l.optJSONObject(it) }.filter { it.optString("name").isNotEmpty() }
+            .associate { fold(it.optString("name")) to Shared.PL(it.optString("name"), it.optLong("ts"), it.optBoolean("del"), refs(it.optJSONArray("songs"))) }
+    }
+
+    private fun strings(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) }
+
+    private fun lists(all: List<Track>): Boolean {
+        val f = File(dir, own("playlisty"))
+        val state = parse(if (f.exists()) read(f) else null)
+        val seen = LinkedHashMap<String, Shared.Seen>()
+        read(File(dir, "videne.json"))?.let { o -> o.keys().forEach { k -> o.optJSONObject(k)?.let { seen[k] = Shared.Seen(strings(it.optJSONArray("cur")), strings(it.optJSONArray("pk"))) } } }
+        val by = all.associateBy { it.id }
+        val ix = Index(all)
+        // dva místní playlisty stejného jména by se praly o jedno místo, druhý dostane číslo
+        val local = LinkedHashMap<String, Db.Saved>()
+        for (s in App.db.lists(by)) {
+            var n = s.name
+            var i = 2
+            while (local.keys.any { fold(it) == fold(n) }) n = "${s.name} ${i++}"
+            if (n != s.name) App.db.renameList(s.id, n)
+            local[n] = s
+        }
+        val r = Shared.step(local.mapValues { (_, s) -> s.tracks.map(::ref) }, state, seen, others("playlisty").map(::parse), { ix.find(it) != null }, System.currentTimeMillis(), "mobil")
+        val ids = local.mapValues { it.value.id }.toMutableMap()
+        val was = local.mapValues { it.value.tracks }.toMutableMap()
+        for ((a, b) in r.renames) { App.db.renameList(ids.getValue(a), b); ids[b] = ids.remove(a)!!; was[b] = was.remove(a)!! }
+        r.gone.forEach { n -> ids[n]?.let { App.db.deleteList(it) } }
+        for ((n, l) in r.writes) {
+            val have = was[n].orEmpty().associateBy { ref(it).key }
+            App.db.setList(ids[n] ?: App.db.newList(n), l.mapNotNull { have[it.key] ?: ix.find(it) })
+        }
+        val sh = LinkedHashMap(r.seen)
+        if (r.writes.isNotEmpty()) for (s in App.db.lists(by)) if (s.name in r.writes) sh[fold(s.name)]?.let { sh[fold(s.name)] = it.copy(cur = Shared.keys(s.tracks.map(::ref))) }
+        if (r.state != state) {
+            val o = JSONObject()
+            r.state.toSortedMap().forEach { (k, p) -> o.put(k, JSONObject().put("name", p.name).put("ts", p.ts).put("del", p.gone).put("songs", JSONArray(p.songs.map(::json)))) }
+            write(own("playlisty"), head().put("lists", o))
+        }
+        write("videne.json", JSONObject().also { o -> sh.forEach { (k, v) -> o.put(k, JSONObject().put("cur", JSONArray(v.cur)).put("pk", JSONArray(v.pk))) } })
+        return r.writes.isNotEmpty() || r.gone.isNotEmpty() || r.renames.isNotEmpty()
+    }
+
+    private var later: Job? = null
+
+    /** Uživatel změnil playlist: za chvíli ho poslat ostatním. */
+    fun listsChanged() {
+        later?.cancel()
+        later = App.scope.launch { delay(5000); History.sync(true) }
+    }
+
+    // --- pokračování tam, kde se skončilo ---
+    private var pushed = 0L
+    private var pushing: Job? = null
+    private fun online() = App.ctx.getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
+
+    /** Uloží frontu a místo do cloudu, aby šlo pokračovat na počítači. Volat z hlavního vlákna, jen když tu opravdu hraje nebo hrálo. */
+    fun pushQueue(soon: Boolean = false) {
+        val q = Engine.queue
+        val i = Engine.index
+        if (i !in q.indices) return
+        val now = System.currentTimeMillis()
+        pushed = now
+        val from = maxOf(0, i - 40)
+        val pos = if (Engine.current?.live == true) 0 else Engine.position
+        val playing = Engine.wants
+        val flow = Engine.flow
+        prefs.p.edit().putLong("q_ts", now).apply()
+        pushing?.cancel()
+        pushing = App.scope.launch(Dispatchers.IO) {
+            if (!soon) delay(1500)          // rychlé přeskakování se pošle jen jednou
+            runCatching {
+                lock.withLock {
+                    write(own("fronta"), head().put("ts", now).put("playing", playing).put("flow", flow).put("index", i - from).put("pos", pos)
+                        .put("songs", JSONArray(q.subList(from, minOf(q.size, from + QUEUE)).map { json(ref(it)) })))
+                    val a = History.target()
+                    if (a != null && online()) upload(a, "fronta")
+                }
+            }
+        }
+    }
+
+    /** Průběžně jednou za dvě minuty, kdyby se telefon vypnul. */
+    fun tick() { if (System.currentTimeMillis() - pushed > 120_000) pushQueue(true) }
+
+    private var pulled = 0L
+
+    /** Převezme novější frontu z jiného zařízení, pokud tu zrovna nic nehraje. */
+    suspend fun pullQueue(now: Boolean = false) {
+        if (!now && System.currentTimeMillis() - pulled < 20_000 || Engine.wants || !online()) return
+        val a = History.target() ?: return
+        pulled = System.currentTimeMillis()
+        Quick.ready()
+        // mimo volající úlohu: pomalý server nesmí zdržet spuštění hudby, když volající čeká jen omezenou dobu
+        val r = App.scope.async(Dispatchers.IO) {
+            runCatching {
+                lock.withLock { fetch(a, Clouds.historyList(a), "fronta") }
+                val d = others("fronta").maxByOrNull { it.optLong("ts") } ?: return@runCatching null
+                val ts = d.optLong("ts")
+                // tady se hrálo později, nebo to tam ještě hraje
+                if (ts <= prefs.p.getLong("q_ts", 0) || d.optBoolean("playing") && System.currentTimeMillis() - ts < 180_000) return@runCatching null
+                val ix = Index(Library.all)
+                val i = d.optInt("index")
+                val got = refs(d.optJSONArray("songs")).mapIndexedNotNull { n, x -> ix.find(x)?.let { n to it } }
+                if (got.isEmpty()) return@runCatching null
+                val at = got.indexOfFirst { it.first >= i }.let { if (it < 0) got.size - 1 else it }
+                Got(got.map { it.second }, at, if (got[at].first == i) d.optLong("pos") else 0, d.optBoolean("flow"), d.optString("device"), ts)
+            }.getOrNull()
+        }.await() ?: return
+        withContext(Dispatchers.Main) {
+            if (Engine.wants) return@withContext
+            prefs.p.edit().putLong("q_ts", r.ts).apply()
+            Engine.adopt(r.tracks, r.index, r.pos, r.flow)
+            val t = r.tracks[r.index]
+            Engine.message = "Pokračování z jiného zařízení (${r.device}): ${if (t.artist.isEmpty()) t.title else "${t.artist} – ${t.title}"}"
+        }
+    }
+
+    private class Got(val tracks: List<Track>, val index: Int, val pos: Long, val flow: Boolean, val device: String, val ts: Long)
+}

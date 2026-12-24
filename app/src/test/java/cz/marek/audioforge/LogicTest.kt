@@ -123,6 +123,30 @@ class LogicTest {
         yes(Home.stream(emptyList(), emptyList(), emptyMap(), 20, Random(1), now).isEmpty())
     }
 
+    @Test fun sdilene() {
+        val (a, b, c, d) = listOf("A", "B", "C", "D").map { Ref("Já", it, "", 100, "") }
+        val has = { r: Ref -> r.title != "B" }
+        check(Shared.weave(listOf(c, a), listOf(a, b, c), listOf(a.key, c.key)) == listOf(c, a, b))
+        check(Shared.weave(listOf(a, c, d), listOf(b, a, c), listOf(a.key, c.key)) == listOf(b, a, c, d))
+        val x = Shared.step(mapOf("Můj" to listOf(a, b)), emptyMap(), emptyMap(), emptyList(), has, 10, "PC")
+        check(x.state["muj"] == Shared.PL("Můj", 10, false, listOf(a, b)) && x.writes.isEmpty() && x.renames.isEmpty())
+        check(Shared.step(mapOf("Můj" to listOf(a, b)), x.state, x.seen, emptyList(), has, 20, "PC").state == x.state)
+        // telefon ho dostane, „B“ nemá, přidá „D“ a „B“ se neztratí
+        val y = Shared.step(emptyMap(), emptyMap(), emptyMap(), listOf(x.state), has, 30, "mobil")
+        check(y.writes == mapOf("Můj" to listOf(a)))
+        val z = Shared.step(mapOf("Můj" to listOf(a, d)), y.state, y.seen, listOf(x.state), has, 40, "mobil")
+        check(z.state["muj"]!!.let { it.songs == listOf(a, b, d) && it.ts == 40L } && z.writes.isEmpty())
+        val q = Shared.step(mapOf("Můj" to listOf(a, b)), x.state, x.seen, listOf(z.state), { true }, 50, "PC")
+        check(q.writes == mapOf("Můj" to listOf(a, b, d)) && q.state["muj"]!!.ts == 40L)
+        // smazání se přenese, stejný název s jiným obsahem se nepřepíše
+        val del = Shared.step(emptyMap(), z.state, z.seen, emptyList(), has, 60, "mobil")
+        check(del.state["muj"]!!.gone)
+        val e = Shared.step(mapOf("Můj" to listOf(a, b, d)), q.state, q.seen, listOf(del.state), has, 70, "PC")
+        check(e.gone == listOf("Můj") && "muj" !in e.seen)
+        val f = Shared.step(mapOf("X" to listOf(a)), emptyMap(), emptyMap(), listOf(mapOf("x" to Shared.PL("X", 5, false, listOf(c, d)))), has, 80, "mobil")
+        check(f.renames == mapOf("X" to "X (mobil)") && f.writes == mapOf("X" to listOf(c, d)) && f.state["x (mobil)"]!!.songs == listOf(a))
+    }
+
     @Test fun prehledy() {
         val l = lib()
         fun s(t: Track, n: Int) = Best.Song(t.artist, t.title, t.album, n, n * 200L)
