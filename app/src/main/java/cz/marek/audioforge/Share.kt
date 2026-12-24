@@ -231,7 +231,7 @@ object Share {
         favs
     }
 
-    private fun setFavs(f: Shared.Favs) {
+    private fun keepFavs(f: Shared.Favs) {
         favs = f
         val o = JSONObject()
         f.songs.toSortedMap().forEach { (k, x) -> o.put(k, JSONArray().put(x.ts).put(x.on).also { a -> json(x.ref).let { r -> for (i in 0 until r.length()) a.put(r.get(i)) } }) }
@@ -243,7 +243,7 @@ object Share {
         val old = readFavs().songs
         val new = Shared.joinFavs(listOf(old) + others("srdce").map(::favMap))
         if (new == old) return false
-        setFavs(Shared.Favs(new))
+        keepFavs(Shared.Favs(new))
         true
     }
 
@@ -258,7 +258,7 @@ object Share {
                 var f = readFavs()
                 val on = !ts.all { f.on(ref(it)) }
                 for (t in ts) ref(t).let { if (f.on(it) != on) f = f.toggled(it, System.currentTimeMillis()) }
-                setFavs(f)
+                keepFavs(f)
                 on
             }
             App.ui { Engine.message = if (on) "Přidáno k oblíbeným" else "Odebráno z oblíbených" }
