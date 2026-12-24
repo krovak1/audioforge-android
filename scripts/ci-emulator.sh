@@ -173,7 +173,9 @@ adb shell dumpsys media_session | grep -A30 "$PKG" | grep -m1 'state=' | grep -q
 adb shell cmd deviceidle tempwhitelist -d 30000 $PKG >/dev/null
 adb shell am broadcast -n $PKG/.CarReceiver -a cz.marek.audioforge.ZKOUSKA --es adresa AA:BB | tail -1; sleep 12; plays "auto"; crash "auto"; front "Auto"
 # stažení a poslech, když server neběží
-go 1 "--es hledat 'deska 5'" 4; ui 14; tap "Umělec 5 · 2015" 14; sleep 3; ui 14; tap "Stáhnout do telefonu" 14; sleep 20; shot 14-stazene; has 14-stazene "Stažené"
+go 1 "--es hledat 'deska 5'" 4; ui 14; tap "Umělec 5 · 2015" 14; sleep 3; ui 14; tap "Stáhnout do telefonu" 14; sleep 15
+# kdy stahování na pozadí začne, rozhoduje systém; v zatíženém emulátoru to bývá i přes půl minuty
+for _ in $(seq 20); do ui 14; text 14 | grep -q "Stažené" && break; sleep 5; done; shot 14-stazene; has 14-stazene "Stažené"
 pkill -f wsgidav; sleep 1; adb shell am force-stop $PKG; go 1 "--es hledat 'deska 5'" 9; ui 14b; tap "Umělec 5 · 2015" 14b; sleep 3; ui 14b; tap "Přehrát" 14b; sleep 6; plays "offline"; crash "offline"
 adb shell dumpsys media_session | grep -A40 "$PKG" | grep -m1 -i "description=" | grep -q "Umělec 5" || fail "Offline hraje něco jiného" ""
 # a skladba, která stažená není: srozumitelná chyba, ne pád
