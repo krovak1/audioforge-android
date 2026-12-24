@@ -309,7 +309,7 @@ private fun HistoryPanel(vm: AppVM) {
     val uri = LocalUriHandler.current
     val at = History.target(vm.accounts)
     Sect("Měsíční a roční přehled")
-    Text("Best of se skládá z toho, co opravdu dohrajete. Aby byl na mobilu i počítači stejný, ukládá se historie do složky ${History.DIR} ve vašem připojeném cloudu: jen interpret, název, album, počet přehrání a doba poslechu.", fontSize = 12.sp, color = Dim)
+    Text("Best of se skládá z toho, co opravdu dohrajete. Aby byl na mobilu i počítači stejný, ukládá se historie do složky ${History.DIR} ve vašem připojeném cloudu: jen interpret, název, album, počet přehrání a doba poslechu. Ve stejné složce jsou i společné Daily Mixy, playlisty a místo, kde jste přestali poslouchat.", fontSize = 12.sp, color = Dim)
     if (vm.accounts.isEmpty()) return Text("Zatím jen v telefonu. Cloud připojíte na kartě Cloud.", fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         vm.accounts.forEach { a ->

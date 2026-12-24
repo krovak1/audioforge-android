@@ -175,7 +175,7 @@ Q
 [ -n "$X" ] && adb shell input tap $X || fail "Rádia: žádná stanice" ""; sleep 14; plays "rádio"; adb shell am start -n $PKG/.MainActivity --ez player true >/dev/null; sleep 3; shot 17-radio
 go 0 "" 2; ui 18; tap "Nastavení" 18; sleep 3; shot 18-nastaveni; crash "nastavení"; has 18-nastaveni "Hlavně cloud"
 adb shell input swipe 160 500 160 330 400; sleep 2; shot 18-prolinani; has 18-prolinani "Prolínání skladeb"
-adb shell input swipe 160 500 160 100 400; sleep 1; adb shell input swipe 160 500 160 100 400; sleep 2; shot 18-auto; has 18-auto "Měsíční a roční přehled"
+adb shell input swipe 160 500 160 100 400; sleep 1; adb shell input swipe 160 500 160 100 400; sleep 2; shot 18-auto; has 18-auto "Best of se skládá"
 # po zavření si pamatuje frontu a knihovnu
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity; sleep 8; crash "nové spuštění"; shot 19-znovu; has 19-znovu "Daily Mix"
 exit $FAILED
