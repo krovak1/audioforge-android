@@ -32,6 +32,10 @@ jobs:
           ./gradlew --no-daemon testDebugUnitTest assembleRelease assembleDebug
           mkdir -p dist; cp app/build/outputs/apk/release/app-release.apk "dist/AudioForge-${{ steps.v.outputs.ver }}.apk"
           cp app/build/outputs/apk/debug/app-debug.apk debug.apk; ls -la dist
+      - name: Kontrola podpisu
+        run: |
+          O=$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs dist/*.apk); echo "$O"
+          if echo "$O" | grep -q "CN=Android Debug"; then echo "::warning::APK nemá vlastní podpis, aktualizace půjde jen po odinstalování"; else echo "PODPIS vlastní klíč"; fi
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: dist/*.apk }
       - uses: actions/upload-artifact@v4
