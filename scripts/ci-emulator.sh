@@ -93,6 +93,24 @@ tap "Na celou obrazovku" 10b; sleep 3; shot 10-cela; has 10-cela "Zmenšit"; cra
 # na pozadí hraje dál a oznámení má obal i ikonu
 adb shell input keyevent 3; sleep 12; plays "na pozadí"; crash "na pozadí"
 adb shell cmd statusbar expand-notifications; sleep 3; shot 13-oznameni; adb shell cmd statusbar collapse; sleep 1
+# prolínání: přechod na pozadí, při kterém chvíli hrají obě skladby; pak pauza uprostřed přechodu
+stav() { adb shell dumpsys media_session | grep -A40 "$PKG" | grep -m1 'state='; }
+popis() { adb shell dumpsys media_session | grep -A40 "$PKG" | grep -m1 -i 'description='; }
+zaz() { grep -c "$1" shots/zaznam.txt; }
+adb shell am start -n $PKG/.MainActivity --es hledat '"deska 4"' --ei tab 1 >/dev/null; sleep 4; ui 21; tap "Umělec 4 · 2014" 21; sleep 3; ui 21; tap "Přehrát" 21; sleep 7
+adb shell am start -n $PKG/.MainActivity --ei konec 14 >/dev/null; sleep 1; adb shell input keyevent 3; sleep 11
+popis | grep -q "Skladba 2" || fail "Prolínání: řízení nepřešlo na další skladbu" "$(popis)"
+sleep 6; grep 'Prolínání' shots/zaznam.txt | tail -4
+grep 'Prolínání začalo: 2/4' shots/zaznam.txt >/dev/null || fail "Prolínání nezačalo nebo ztratilo frontu" ""
+grep 'předchozí hraje true, další hraje true' shots/zaznam.txt >/dev/null || fail "Prolínání: nehrály obě skladby" ""
+[ "$(zaz 'Prolínání skončilo')" -ge 1 ] || fail "Prolínání neskončilo" ""
+sleep 6; plays "po prolnutí na pozadí"; crash "prolínání"
+adb shell dumpsys activity services $PKG | grep -q 'isForeground=true' || fail "Prolínání: služba ztratila popředí" ""
+n=$(zaz 'Prolínání začalo'); adb shell am start -n $PKG/.MainActivity --ei konec 9 >/dev/null
+for _ in $(seq 20); do [ "$(zaz 'Prolínání začalo')" -gt "$n" ] && break; sleep 1; done; sleep 1
+adb shell input keyevent 127; sleep 2; stav | grep -qE 'PAUSED|state=2' || fail "Prolínání: pauza nezabrala" "$(stav)"
+adb shell input keyevent 126; sleep 3; plays "po pauze v prolínání"; popis | grep -q "Skladba 3" || fail "Prolínání: po pauze hraje něco jiného" "$(popis)"
+adb shell input keyevent 88; sleep 4; plays "předchozí po prolnutí"; crash "pauza v prolínání"; ui 22; tap "Zavřít přehrávač" 22 2>/dev/null; true
 # widget: spuštění bez otevření aplikace, i když vůbec neběží; pak auto
 front() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -q "$PKG" && fail "$1 otevřel aplikaci" ""; true; }
 hraj() { adb shell am start-foreground-service -n $PKG/.PlaybackService -a cz.marek.audioforge.HRAJ --es co "$1" >/dev/null; }
@@ -124,6 +142,7 @@ Q
 )
 [ -n "$X" ] && adb shell input tap $X || fail "Rádia: žádná stanice" ""; sleep 14; plays "rádio"; adb shell am start -n $PKG/.MainActivity --ez player true >/dev/null; sleep 3; shot 17-radio
 go 0 "" 2; ui 18; tap "Nastavení" 18; sleep 3; shot 18-nastaveni; crash "nastavení"; has 18-nastaveni "Hlavně cloud"
+adb shell input swipe 160 500 160 330 400; sleep 2; shot 18-prolinani; has 18-prolinani "Prolínání skladeb"
 adb shell input swipe 160 500 160 100 400; sleep 1; adb shell input swipe 160 500 160 100 400; sleep 2; shot 18-auto; has 18-auto "Přidat 4×1"
 # po zavření si pamatuje frontu a knihovnu
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity; sleep 8; crash "nové spuštění"; shot 19-znovu; has 19-znovu "Daily Mix"

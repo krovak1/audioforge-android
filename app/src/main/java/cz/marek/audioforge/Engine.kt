@@ -5,6 +5,8 @@ import android.media.AudioManager
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -26,8 +28,12 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.extractor.metadata.icy.IcyInfo
 import java.io.File
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -68,7 +74,15 @@ object Engine {
 
     private var made: ExoPlayer? = null
     val alive get() = made != null
-    val player: ExoPlayer get() = made ?: create(App.ctx).also { made = it }
+    val player: ExoPlayer get() = made ?: create(App.ctx).also { p ->
+        made = p
+        Spectrum.active = taps[p]
+        p.addListener(listener)
+        main.launch { while (true) { tick(); watch(); delay(250) } }
+    }
+    private val taps = HashMap<ExoPlayer, Spectrum.Tap>()
+    private var session = 0
+    private val attrs = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
 
     private fun create(ctx: Context): ExoPlayer {
         val net = OkHttpDataSource.Factory(Clouds.http).setUserAgent(Clouds.UA)
@@ -80,48 +94,196 @@ object Engine {
             if (f != null && File(f).exists()) spec.withUri(Uri.fromFile(File(f)))
             else Clouds.locate(id).let { (u, h) -> spec.buildUpon().setUri(u).setHttpRequestHeaders(spec.httpRequestHeaders + h).build() }
         }
+        val tap = Spectrum.Tap()
         val renderers = object : DefaultRenderersFactory(ctx) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
-                DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf<AudioProcessor>(TeeAudioProcessor(Spectrum))).build()
+                DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf<AudioProcessor>(TeeAudioProcessor(tap))).build()
         }
         val p = ExoPlayer.Builder(ctx, renderers).setMediaSourceFactory(DefaultMediaSourceFactory(ctx).setDataSourceFactory(src))
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+            .setAudioAttributes(attrs, true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).build()
-        val sid = (ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager).generateAudioSessionId()
-        if (sid > 0) { p.audioSessionId = sid; Eq.attach(sid) }
-        p.addListener(object : Player.Listener {
-            override fun onEvents(player: Player, events: Player.Events) = sync()
-            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) readQueue()
-            }
-
-            override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
-                counted = null
-                onAir = null
-                art()
-                save()
-                fill()
-            }
-
-            override fun onPositionDiscontinuity(a: Player.PositionInfo, b: Player.PositionInfo, reason: Int) {
-                if (!flow || reason != Player.DISCONTINUITY_REASON_SEEK || b.mediaItemIndex != a.mediaItemIndex + 1) return
-                val t = a.mediaItem?.let { track(it) } ?: return
-                if (t.duration > 0 && a.positionMs < t.duration * .4) Quick.skipped(t, 1.0)
-            }
-
-            override fun onMetadata(m: Metadata) {
-                for (i in 0 until m.length()) (m[i] as? IcyInfo)?.title?.let { air(it) }
-            }
-
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) errors = 0
-                save()
-            }
-
-            override fun onPlayerError(e: PlaybackException) = failed(e)
-        })
-        main.launch { while (true) { tick(); delay(250) } }
+        // oba přehrávače sdílejí jednu zvukovou relaci, takže ekvalizér platí i během prolínání
+        if (session == 0) {
+            session = (ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager).generateAudioSessionId()
+            if (session > 0) Eq.attach(session)
+        }
+        if (session > 0) p.audioSessionId = session
+        taps[p] = tap
         return p
+    }
+
+    private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) = sync()
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) readQueue()
+        }
+
+        override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) endFade()
+            fresh()
+        }
+
+        override fun onPositionDiscontinuity(a: Player.PositionInfo, b: Player.PositionInfo, reason: Int) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) endFade()
+            if (!flow || reason != Player.DISCONTINUITY_REASON_SEEK || b.mediaItemIndex != a.mediaItemIndex + 1) return
+            val t = a.mediaItem?.let { track(it) } ?: return
+            if (t.duration > 0 && a.positionMs < t.duration * .4) Quick.skipped(t, 1.0)
+        }
+
+        override fun onMetadata(m: Metadata) {
+            for (i in 0 until m.length()) (m[i] as? IcyInfo)?.title?.let { air(it) }
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) errors = 0
+            save()
+        }
+
+        override fun onPlayerError(e: PlaybackException) = failed(e)
+
+        override fun onPlayWhenReadyChanged(x: Boolean, reason: Int) { if (!x) endFade() }
+        override fun onPlaybackSuppressionReasonChanged(reason: Int) { if (reason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) endFade() }
+    }
+
+    private fun fresh() {
+        counted = null
+        onAir = null
+        art()
+        save()
+        fill()
+    }
+
+    // --- prolínání skladeb ---
+    /** Délka přechodu v sekundách, 0 = vypnuto. */
+    var fadeSec by mutableStateOf(App.prefs.int("fade", 6)); private set
+    /** Prolínat i skladby, které na sebe navazují na albu. */
+    var fadeAlbums by mutableStateOf(App.prefs.bool("fade_albums", true)); private set
+    /** Relace přehrávání musí po výměně ovládat nový přehrávač. */
+    var onSwap: ((Player) -> Unit)? = null
+    private var spare: ExoPlayer? = null        // připravuje další skladbu
+    private var ready: String? = null           // co má připravené
+    private var again = false
+    private var tail: ExoPlayer? = null         // dohrává předchozí skladbu
+    private var fading: Job? = null
+    private var head = 1f
+    private var gain = 1f                       // ztlumení časovačem
+
+    fun setFade(sec: Int) { fadeSec = sec; prefs.put("fade", sec); if (sec == 0) unprepare() }
+    fun pickFadeAlbums(x: Boolean) { fadeAlbums = x; prefs.put("fade_albums", x) }
+
+    private fun volume(end: Float = 0f) {
+        player.volume = head * gain
+        tail?.volume = end * gain
+    }
+
+    private fun unprepare() {
+        if (ready == null) return
+        ready = null
+        spare?.run { stop(); clearMediaItems() }
+    }
+
+    /** Index další skladby, do které se má prolnout, nebo -1. */
+    private fun fadeTo(p: Player): Int {
+        val t = current ?: return -1
+        val i = p.nextMediaItemIndex
+        val least = fadeSec * 2000L + 4000
+        if (fadeSec == 0 || t.live || i == C.INDEX_UNSET || i == p.currentMediaItemIndex || p.repeatMode == Player.REPEAT_MODE_ONE || p.duration == C.TIME_UNSET || p.duration < least) return -1
+        val n = track(p.getMediaItemAt(i)) ?: return -1
+        if (n.live || n.duration in 1 until least) return -1
+        if (!fadeAlbums && t.album.isNotEmpty() && t.album == n.album && t.discNo == n.discNo && n.trackNo == t.trackNo + 1) return -1
+        return i
+    }
+
+    /** Krátce před koncem připraví další skladbu v druhém přehrávači a ve správnou chvíli ho pustí. */
+    private fun watch() {
+        val p = made ?: return
+        if (tail != null) return
+        val i = fadeTo(p)
+        val left = if (i < 0) Long.MAX_VALUE else p.duration - p.currentPosition
+        if (left > fadeSec * 1000L + 15_000) return unprepare()
+        val m = p.getMediaItemAt(i)
+        val b = spare ?: create(App.ctx).also { spare = it }
+        if (ready != m.mediaId) {
+            ready = m.mediaId
+            again = false
+            b.playWhenReady = false
+            b.shuffleModeEnabled = false
+            b.repeatMode = Player.REPEAT_MODE_OFF
+            b.volume = 0f
+            b.setMediaItem(m)
+            b.prepare()
+        } else if (b.playerError != null && !again) {       // přímý odkaz z cloudu mohl mezitím vypršet
+            again = true
+            Clouds.forget(m.mediaId)
+            b.prepare()
+        }
+        if (left in 1500..fadeSec * 1000L && p.isPlaying && b.playbackState == Player.STATE_READY) cross(p, b, i, left)
+    }
+
+    /** Další skladba se rozehraje v [b], který převezme celou frontu i ovládání; [a] jen dohraje do ztracena. */
+    private fun cross(a: ExoPlayer, b: ExoPlayer, i: Int, left: Long) {
+        val l = (0 until a.mediaItemCount).map { a.getMediaItemAt(it) }
+        val tl = a.currentTimeline
+        val order = ArrayList<Int>(l.size)
+        var k = tl.getFirstWindowIndex(true)
+        while (k != C.INDEX_UNSET && order.size < l.size) { order += k; k = tl.getNextWindowIndex(k, Player.REPEAT_MODE_OFF, true) }
+        val shuffled = a.shuffleModeEnabled
+        val rep = a.repeatMode
+        // starý přehrávač: žádná další skladba a nehlídá zvuk, jinak by ho nový zastavil
+        a.removeListener(listener)
+        a.repeatMode = Player.REPEAT_MODE_OFF
+        a.shuffleModeEnabled = false
+        a.removeMediaItems(a.currentMediaItemIndex + 1, a.mediaItemCount)
+        a.setAudioAttributes(attrs, false)
+        b.addMediaItems(0, l.subList(0, i))
+        b.addMediaItems(l.subList(i + 1, l.size))
+        if (order.size == l.size) b.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
+        b.shuffleModeEnabled = shuffled
+        b.repeatMode = rep
+        b.setAudioAttributes(attrs, true)
+        tail = a
+        spare = null
+        ready = null
+        made = b
+        head = 0f
+        volume(1f)
+        Spectrum.active = taps[b]
+        b.addListener(listener)
+        b.play()
+        readQueue()
+        sync()
+        fresh()
+        onSwap?.invoke(b)
+        Log.i("AudioForge", "Prolínání začalo: ${b.currentMediaItemIndex + 1}/${b.mediaItemCount}, $left ms")
+        fading = main.launch {
+            val t0 = SystemClock.elapsedRealtime()
+            var told = false
+            while (true) {
+                val x = ((SystemClock.elapsedRealtime() - t0) / left.toFloat()).coerceIn(0f, 1f)
+                // stejná celková hlasitost po celou dobu
+                head = sin(x * PI / 2).toFloat()
+                volume(cos(x * PI / 2).toFloat())
+                if (!told && x > .5f) { told = true; Log.i("AudioForge", "Prolínání v půlce: předchozí hraje ${a.isPlaying}, další hraje ${b.isPlaying}") }
+                if (x >= 1f) break
+                delay(40)
+            }
+            Log.i("AudioForge", "Prolínání skončilo")
+            endFade()
+        }
+    }
+
+    /** Konec přechodu, nebo jeho zkrácení při pauze, přetočení a přeskočení. */
+    private fun endFade() {
+        val a = tail ?: return
+        tail = null
+        fading?.cancel()
+        fading = null
+        a.stop()
+        a.clearMediaItems()
+        a.setAudioAttributes(attrs, false)
+        spare = a
+        head = 1f
+        volume()
     }
 
     private fun sync() {
@@ -229,8 +391,9 @@ object Engine {
         filling = main.launch {
             val more = Quick.stream(queue, 15)
             if (!flow || more.isEmpty()) return@launch
-            p.addMediaItems(more.map(::item))
-            if (p.currentMediaItemIndex > 60) p.removeMediaItems(0, p.currentMediaItemIndex - 40)
+            val q = player              // mezitím se mohl při prolínání vyměnit
+            q.addMediaItems(more.map(::item))
+            if (q.currentMediaItemIndex > 60) q.removeMediaItems(0, q.currentMediaItemIndex - 40)
         }
     }
 
@@ -299,9 +462,10 @@ object Engine {
         sleepAt = if (min > 0) System.currentTimeMillis() + min * 60_000L else 0
         if (min > 0) sleep = main.launch {
             delay(min * 60_000L)
-            for (i in 20 downTo 1) { player.volume = i / 20f; delay(250) }      // zvolna ztlumit
+            for (i in 20 downTo 1) { gain = i / 20f; if (tail == null) volume(); delay(250) }      // zvolna ztlumit
             player.pause()
-            player.volume = 1f
+            gain = 1f
+            volume()
             sleepAt = 0
         }
     }

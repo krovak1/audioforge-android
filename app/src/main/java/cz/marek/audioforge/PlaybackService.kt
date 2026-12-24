@@ -49,6 +49,7 @@ class PlaybackService : MediaSessionService() {
                 return f
             }
         }).build().also { addSession(it) }
+        Engine.onSwap = { session?.player = it }
     }
 
     /** Spuštění z widgetu nebo po připojení auta. */
@@ -86,6 +87,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        Engine.onSwap = null
         main.cancel()
         Engine.player.pause()       // přehrávač zůstane pro další otevření, zavře se jen relace
         session?.release()

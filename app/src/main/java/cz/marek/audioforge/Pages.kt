@@ -45,6 +45,7 @@ import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -235,6 +236,13 @@ fun SettingsScreen(vm: AppVM) {
                     else -> "Z pCloudu, WebDAVu a OneDrivu, k tomu trochu hudby z telefonu."
                 }, fontSize = 12.sp, color = Dim)
                 Sect("Ekvalizér")
+                Sect("Prolínání skladeb")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Slider(Engine.fadeSec.toFloat(), { Engine.setFade(it.roundToInt()) }, Modifier.weight(1f), valueRange = 0f..12f, steps = 11)
+                    Text(if (Engine.fadeSec == 0) "Vypnuto" else "${Engine.fadeSec} s", fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.width(64.dp))
+                }
+                Text("Konec skladby se překryje se začátkem další.", fontSize = 12.sp, color = Dim)
+                if (Engine.fadeSec > 0) Toggle("Prolínat i skladby z jednoho alba", Engine.fadeAlbums) { Engine.pickFadeAlbums(it) }
                 EqPanel()
                 CarPanel()
                 WidgetPanel()

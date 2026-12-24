@@ -1,5 +1,9 @@
 # Změny
 
+## 1.1.0
+
+- Prolínání skladeb: konec jedné se překryje se začátkem další. Délku 1–12 sekund nebo vypnutí najdete v Nastavení.
+
 ## 1.0.0
 
 - Daily Mixů je pořád šest a každý drží jeden styl: podle období, užšího žánru (třeba Eurodance) nebo Oldies. Stejný styl může být i ve více mixech, pokaždé s jinými skladbami.

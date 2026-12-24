@@ -12,7 +12,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Spektrum přímo z přehrávaného zvuku. Nepotřebuje povolení k mikrofonu. */
-object Spectrum : TeeAudioProcessor.AudioBufferSink {
+object Spectrum {
     private const val N = 2048
     private val ring = FloatArray(1 shl 16)
     @Volatile private var w = 0L
@@ -23,13 +23,26 @@ object Spectrum : TeeAudioProcessor.AudioBufferSink {
     private val re = FloatArray(N)
     private val im = FloatArray(N)
 
-    override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
-        rate = sampleRateHz
-        ch = max(1, channelCount)
-        enc = encoding
+    /** Odposlech jednoho přehrávače. Při prolínání hrají dva, spektrum ukazuje ten, který je právě hlavní. */
+    class Tap : TeeAudioProcessor.AudioBufferSink {
+        private var r = 44100
+        private var c = 2
+        private var e = C.ENCODING_PCM_16BIT
+
+        override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) { r = sampleRateHz; c = max(1, channelCount); e = encoding }
+
+        override fun handleBuffer(b: ByteBuffer) {
+            if (active !== this) return
+            rate = r
+            ch = c
+            enc = e
+            take(b)
+        }
     }
 
-    override fun handleBuffer(b: ByteBuffer) {
+    @Volatile var active: Tap? = null
+
+    private fun take(b: ByteBuffer) {
         if (enc != C.ENCODING_PCM_16BIT) return
         var i = w
         val s = b.asShortBuffer()

@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
                 LinearLayout.LayoutParams((276 * d).toInt(), (h * d).toInt()).apply { setMargins(10, 20, 10, 20) })
             Dialog(this@MainActivity).apply { setContentView(box); show() }
         }
+        if (BuildConfig.DEBUG) i?.getIntExtra("konec", 0)?.takeIf { it > 0 }?.let { Engine.seek(Engine.duration - it * 1000L) }
         if (BuildConfig.DEBUG) i?.getStringExtra("auto")?.let { Car.choose(it, true) }
         if (BuildConfig.DEBUG) i?.getStringExtra("velikost")?.let { vm.pickView(it) }
         if (BuildConfig.DEBUG) i?.getStringExtra("hledat")?.let { vm.query = it }
