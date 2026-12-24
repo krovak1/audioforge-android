@@ -110,7 +110,7 @@ n=$(zaz 'Prolínání začalo'); adb shell am start -n $PKG/.MainActivity --ei k
 for _ in $(seq 20); do [ "$(zaz 'Prolínání začalo')" -gt "$n" ] && break; sleep 1; done; sleep 1
 adb shell input keyevent 127; sleep 2; stav | grep -qE 'PAUSED|state=2' || fail "Prolínání: pauza nezabrala" "$(stav)"
 adb shell input keyevent 126; sleep 3; plays "po pauze v prolínání"; popis | grep -q "Skladba 3" || fail "Prolínání: po pauze hraje něco jiného" "$(popis)"
-adb shell input keyevent 88; sleep 4; plays "předchozí po prolnutí"; crash "pauza v prolínání"; ui 22; tap "Zavřít přehrávač" 22 2>/dev/null; true
+adb shell input keyevent 88; sleep 4; plays "předchozí po prolnutí"; crash "pauza v prolínání"
 # widget: spuštění bez otevření aplikace, i když vůbec neběží; pak auto
 front() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -q "$PKG" && fail "$1 otevřel aplikaci" ""; true; }
 hraj() { adb shell am start-foreground-service -n $PKG/.PlaybackService -a cz.marek.audioforge.HRAJ --es co "$1" >/dev/null; }
