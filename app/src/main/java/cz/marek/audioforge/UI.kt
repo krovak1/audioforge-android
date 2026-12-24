@@ -319,9 +319,9 @@ fun HomeTab(vm: AppVM) {
             if (isWide()) Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (a != null) Hero(vm, "Náhodné album", a, Modifier.weight(1f)) { vm.otherAlbum() }
                 if (p != null) Hero(vm, "Náhodný playlist", p, Modifier.weight(1f)) { vm.otherPlaylist() }
-            } else Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (a != null) Hero(vm, "Náhodné album", a, Modifier.fillMaxWidth()) { vm.otherAlbum() }
-                if (p != null) Hero(vm, "Náhodný playlist", p, Modifier.fillMaxWidth()) { vm.otherPlaylist() }
+            } else Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (a != null) SmallHero(vm, "Náhodné album", a, Modifier.weight(1f)) { vm.otherAlbum() }
+                if (p != null) SmallHero(vm, "Náhodný playlist", p, Modifier.weight(1f)) { vm.otherPlaylist() }
             }
         }
         items(shelves, key = { it.id }) { Shelf(vm, it) { edit = true } }
@@ -340,6 +340,25 @@ fun ResumeButton(modifier: Modifier) {
     IconButton(onClick = { Share.resume() }, modifier, enabled = !Share.busy) {
         if (Share.busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         else Icon(Icons.Default.PlayArrow, if (Share.offer?.pc != false) "Pokračovat z počítače" else "Pokračovat z jiného zařízení", tint = Dim)
+    }
+}
+
+/** Totéž na telefon: dvě malé karty se vejdou vedle sebe. */
+@Composable
+fun SmallHero(vm: AppVM, label: String, t: Tile, modifier: Modifier, other: () -> Unit) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface).border(1.dp, Border, RoundedCornerShape(14.dp))
+        .combinedClickable(onLongClick = { menuTile(vm, t) }) { openTile(vm, t) }.padding(9.dp)) {
+        Text(label, color = Accent, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 0.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.padding(top = 6.dp)) {
+            TileCover(t, Modifier.size(62.dp), strip = false)
+            Column(Modifier.weight(1f).height(62.dp).padding(start = 8.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                Text(t.title, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 15.sp, letterSpacing = 0.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilledIconButton(onClick = { playTile(vm, t) }, Modifier.size(30.dp)) { Icon(Icons.Default.PlayArrow, "Přehrát", Modifier.size(19.dp)) }
+                    FilledTonalIconButton(onClick = other, Modifier.size(30.dp)) { Icon(Icons.Default.Casino, "Jiné", Modifier.size(17.dp)) }
+                }
+            }
+        }
     }
 }
 
