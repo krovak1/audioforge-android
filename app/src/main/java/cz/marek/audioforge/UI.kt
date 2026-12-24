@@ -100,39 +100,30 @@ fun openTile(vm: AppVM, t: Tile) { if (t.kind == "song" || t.kind == "flow") pla
 
 fun menuTile(vm: AppVM, t: Tile) { if (t.tracks.isEmpty()) return; vm.menuTitle = t.title; vm.menuTracks = t.tracks }
 
-/** Náhodně vybraná dlaždice: nad vlastním názvem má popisek a jde vyměnit za jinou. */
-class Pick(val label: String, val tile: Tile, val other: () -> Unit)
-
 @Composable
-fun TileCard(vm: AppVM, t: Tile, modifier: Modifier, mode: String, pick: Pick? = null) {
+fun TileCard(vm: AppVM, t: Tile, modifier: Modifier, mode: String) {
     val small = mode == "small"
     Column(modifier.combinedClickable(remember { MutableInteractionSource() }, null, onLongClick = { menuTile(vm, t) }) { openTile(vm, t) }) {
         Box {
             TileCover(t, Modifier.fillMaxWidth().aspectRatio(1f))
             if (!small && t.kind != "song") PlayBadge(if (mode == "big") 42.dp else 34.dp, { playTile(vm, t) }, Modifier.align(Alignment.BottomEnd).padding(6.dp), t.kind == "flow" && Engine.flow && Engine.wants)
-            if (pick != null) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(if (small) 26.dp else 30.dp).clip(CircleShape).background(Color.Black.copy(alpha = .55f)).clickable(onClick = pick.other), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Casino, "Jiné", tint = Color.White, modifier = Modifier.size(17.dp))
-            }
         }
-        val sub = if (pick == null) t.sub else listOf(t.title, t.sub).filter { it.isNotEmpty() }.joinToString(" · ")
-        Text(pick?.label ?: t.title, fontWeight = FontWeight.SemiBold, fontSize = if (small) 12.sp else 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
-        if (sub.isNotEmpty()) Text(sub, fontSize = 11.sp, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = if (small) 12.sp else 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+        if (t.sub.isNotEmpty()) Text(t.sub, fontSize = 11.sp, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-fun TileRow(vm: AppVM, t: Tile, compact: Boolean, pick: Pick? = null) {
-    val sub = if (pick == null) t.sub else listOf(t.title, t.sub).filter { it.isNotEmpty() }.joinToString(" · ")
+fun TileRow(vm: AppVM, t: Tile, compact: Boolean) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(onLongClick = { menuTile(vm, t) }) { openTile(vm, t) }
         .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
         TileCover(t, Modifier.size(if (compact) 28.dp else 54.dp), if (compact) 6.dp else 10.dp, strip = false)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(pick?.label ?: t.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!compact) Text(listOf(sub, if (t.tracks.isNotEmpty() && t.kind != "song" && t.kind != "artist") plural(t.tracks.size) else "").filter { it.isNotEmpty() }.joinToString(" · "),
+            Text(t.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!compact) Text(listOf(t.sub, if (t.tracks.isNotEmpty() && t.kind != "song" && t.kind != "artist") plural(t.tracks.size) else "").filter { it.isNotEmpty() }.joinToString(" · "),
                 fontSize = 12.sp, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (pick != null) IconButton(onClick = pick.other, Modifier.size(if (compact) 28.dp else 40.dp)) { Icon(Icons.Default.Casino, "Jiné", tint = Dim, modifier = Modifier.size(18.dp)) }
-        if (compact) Text(sub, fontSize = 12.sp, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp).padding(start = 8.dp))
+        if (compact) Text(t.sub, fontSize = 12.sp, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp).padding(start = 8.dp))
         else if (t.kind != "song") IconButton(onClick = { playTile(vm, t) }) { Icon(Icons.Default.PlayArrow, "Přehrát", tint = Accent) }
     }
 }
@@ -141,11 +132,6 @@ fun tileWidth(mode: String): Dp = when (mode) { "big" -> 184.dp; "small" -> 96.d
 
 @Composable
 fun Shelf(vm: AppVM, s: Home.Shelf, onLong: () -> Unit) {
-    // náhodné album a playlist stojí mezi Daily Mixy, hned za Proudem
-    val picks = if (s.id != "daily") emptyList() else listOfNotNull(vm.album?.let { Pick("Náhodné album", it) { vm.otherAlbum() } }, vm.playlist?.let { Pick("Náhodný playlist", it) { vm.otherPlaylist() } })
-    val flow = s.tiles.count { it.kind == "flow" }
-    val tiles = s.tiles.take(flow).map { it to null } + picks.map { it.tile to it } + s.tiles.drop(flow).map { it to null }
-    if (tiles.isEmpty()) return
     Column(Modifier.padding(top = 14.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(s.title, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).combinedClickable(onLongClick = onLong) {}.padding(vertical = 6.dp))
@@ -155,11 +141,11 @@ fun Shelf(vm: AppVM, s: Home.Shelf, onLong: () -> Unit) {
             var whole by remember(s.id) { mutableStateOf(false) }
             val n = if (vm.view == "list") 6 else 8
             Column(Modifier.padding(horizontal = 6.dp)) {
-                (if (whole) tiles else tiles.take(n)).forEach { (t, p) -> TileRow(vm, t, vm.view == "compact", p) }
-                if (tiles.size > n) TextButton(onClick = { whole = !whole }) { Text(if (whole) "Méně" else "Zobrazit vše (${tiles.size})") }
+                (if (whole) s.tiles else s.tiles.take(n)).forEach { TileRow(vm, it, vm.view == "compact") }
+                if (s.tiles.size > n) TextButton(onClick = { whole = !whole }) { Text(if (whole) "Méně" else "Zobrazit vše (${s.tiles.size})") }
             }
         } else LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(if (vm.view == "small") 9.dp else 12.dp)) {
-            items(tiles, key = { (t, p) -> p?.label ?: t.uid }) { (t, p) -> TileCard(vm, t, Modifier.width(tileWidth(vm.view)), vm.view, p) }
+            items(s.tiles, key = { it.uid }) { TileCard(vm, it, Modifier.width(tileWidth(vm.view)), vm.view) }
         }
     }
 }
@@ -327,8 +313,6 @@ fun HomeTab(vm: AppVM) {
     var edit by remember { mutableStateOf(false) }
     if (Library.all.isEmpty() && Library.saved.isEmpty()) return Welcome(vm)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        // když Daily Mix chybí nebo je vypnutý, má náhodný výběr vlastní řadu
-        if (shelves.none { it.id == "daily" }) item(key = "nahodne") { Shelf(vm, Home.Shelf("daily", "Náhodně", emptyList())) { edit = true } }
         items(shelves, key = { it.id }) { Shelf(vm, it) { edit = true } }
         if (shelves.isEmpty()) item { Text(if (Library.all.any { !it.tagged }) "Domů vybírá jen skladby s vyplněným ID3 tagem. Značky z cloudu se právě čtou, výběry se tu brzy objeví."
             else "Domů vybírá jen skladby s vyplněným ID3 tagem a pro zvolený zdroj tu žádné nejsou. Zdroj změníte v Nastavení.", color = Dim, modifier = Modifier.padding(16.dp)) }

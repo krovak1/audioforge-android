@@ -3,7 +3,7 @@
 ## 1.2.2
 
 - Pokračovat z počítače je teď malá ikonka play v horní liště vedle nastavení, takže je po ruce na všech kartách a nezabírá místo na Domů.
-- Náhodné album a náhodný playlist už nemají vlastní velké karty, jsou v řadě Daily Mix hned za Proudem. Kostkou na obalu se vybere jiné.
+- Domů už nemá velké karty Náhodné album a Náhodný playlist. Náhodná alba mají svou řadu a místo playlistu je Proud a Daily Mix.
 
 ## 1.2.1
 

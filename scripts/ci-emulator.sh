@@ -45,7 +45,7 @@ adb shell content call --uri content://media --method scan_volume --arg external
 adb shell "find /sdcard/Music -name '*.mp3'" | tr -d '\r' | while read -r f; do adb shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d 'file://$(echo "$f" | sed 's/ /%20/g')'" >/dev/null 2>&1 </dev/null; done
 sleep 4
 if [ "$API" -ge 33 ]; then adb shell pm grant $PKG android.permission.READ_MEDIA_AUDIO; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS; else adb shell pm grant $PKG android.permission.READ_EXTERNAL_STORAGE; fi
-adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity; sleep 9; crash "hudba v telefonu"; shot 02-domu-telefon; has 02-domu-telefon "Náhodné album"; has 02-domu-telefon "Album z telefonu"
+adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity; sleep 9; crash "hudba v telefonu"; shot 02-domu-telefon; has 02-domu-telefon "Nově přidaná alba"; has 02-domu-telefon "Album z telefonu"
 tap "Přehrát" 02-domu-telefon; sleep 6; crash "přehrání z telefonu"; plays "telefon"; shot 03-hraje
 
 # cloud: připojit, přidat do knihovny, přečíst značky

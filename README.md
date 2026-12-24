@@ -3,7 +3,7 @@
 Přehrávač hudby, cloudů a internetových rádií pro Android 8 a novější. Mobilní verze [AudioForge](https://github.com/krovak1/audioforge) pro Linux a Windows.
 
 - **Jedna knihovna** z telefonu, pCloudu, OneDrivu a jakéhokoli WebDAVu (Nextcloud, NAS). Hudba se v cloudu jen čte, aplikace si tam ukládá jen historii poslechu (jde vypnout).
-- **Domů:** náhodné album, náhodný playlist, šest Daily Mixů, naposledy hrané a další řady, pět velikostí dlaždic. Vybírá hlavně z cloudu, zdroj jde změnit v nastavení.
+- **Domů:** Proud, šest Daily Mixů, náhodný výběr alb, naposledy hrané a další řady, pět velikostí dlaždic. Vybírá hlavně z cloudu, zdroj jde změnit v nastavení.
 - **Best of:** měsíční a roční přehled poslechu s playlistem, přes vlastní cloud společný s verzí pro počítač.
 - **Společné s počítačem:** stejné Daily Mixy a playlisty jako v AudioForge pro počítač a pokračování v hudbě tam, kde jste na druhém zařízení skončili. Stačí být na obou přihlášený ke stejnému cloudu.
 - **Offline:** album, playlist i celou složku jde stáhnout do telefonu.

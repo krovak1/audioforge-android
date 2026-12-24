@@ -57,22 +57,15 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         homeFrom = k
         prefs.put("home_from", k)
         prefs.put("daily", "{}")
-        album = null
-        playlist = null
         build()
     }
 
-    private fun pool(l: List<Track>) = Home.source(l, homeFrom, day)
     private fun heard(l: List<Track>) = when (homeFrom) { "cloud" -> l.filter { it.cloud }; "local" -> l.filter { !it.cloud }; else -> l }
 
     var layout by mutableStateOf(readLayout()); private set
     var shelves by mutableStateOf<List<Home.Shelf>?>(null); private set
-    var album by mutableStateOf<Tile?>(null); private set
-    var playlist by mutableStateOf<Tile?>(null); private set
     private var seed = Random.nextLong()
     private var day = ""
-    private var picked = 0
-    private val GROWN = 1.5
     private var building: Job? = null
 
     private fun readLayout() = Home.complete(prefs.objects("home").map { Home.Sec(it.optString("id"), it.optBoolean("on")) }).ifEmpty { Home.defaults() }
@@ -91,7 +84,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         val saved = savedTiles()
         val off = Library.offline.filter { it.value.state == 1 }.keys
         val today = LocalDate.now().toString()
-        if (day.isNotEmpty() && day != today) { seed = Random.nextLong(); album = null; playlist = null; picked = 0 }
+        if (day.isNotEmpty() && day != today) seed = Random.nextLong()
         day = today
         val from = homeFrom
         building?.cancel()
@@ -101,30 +94,14 @@ class AppVM(app: Application) : AndroidViewModel(app) {
                 val best = Best.recaps(History.data(), all, History.month())
                 val tiles = best.map { r -> r.songs.map { it.first }.let { l -> Tile("best", r.key, r.title, r.info, l, Home.mosaic(l)) } }
                 val s = Home.shelves(use, saved, Quick.daily(use, today), off, layout, seed, System.currentTimeMillis(), heard(all), tiles)
-                val have = use.mapTo(HashSet()) { it.id }
-                val grown = use.size > picked * GROWN
-                if (grown) picked = use.size
-                val a = album?.takeIf { !grown }?.takeIf { x -> x.tracks.any { it.id in have } } ?: Home.randomAlbum(Home.albums(use), null)
-                val p = playlist?.takeIf { !grown }?.takeIf { x -> x.tracks.any { it.id in have } } ?: Home.randomPlaylist(use, saved, null)
-                Triple(s, a, p) to best
+                s to best
             }
             recaps = r.second
-            r.first.let { shelves = it.first; album = it.second; playlist = it.third }
+            shelves = r.first
             // nový měsíc nebo rok: jednou upozornit, že přehled vznikl
             val fresh = recaps.firstOrNull { it.key != History.month() && it.key > prefs.str("best_seen") }
             if (fresh != null) { prefs.put("best_seen", fresh.key.padEnd(7, '~')); Engine.message = "Je tu ${fresh.title}. Najdete ho na Domů a v Playlistech." }
         }
-    }
-
-    fun otherAlbum() = viewModelScope.launch {
-        val all = Library.all
-        withContext(Dispatchers.Default) { Home.randomAlbum(Home.albums(pool(all)), album?.key) }?.let { album = it }
-    }
-
-    fun otherPlaylist() = viewModelScope.launch {
-        val all = Library.all
-        val s = savedTiles()
-        withContext(Dispatchers.Default) { Home.randomPlaylist(pool(all), s, playlist?.key) }?.let { playlist = it }
     }
 
     fun toggleFlow() {
