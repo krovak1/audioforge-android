@@ -124,6 +124,12 @@ class LogicTest {
     }
 
     @Test fun sdilene() {
+        val fs = Shared.Files<Int>()
+        fs.add("A/Album 1/CD1/01.mp3", 100, "x", 1)
+        fs.add("A/Album 2/CD1/01.mp3", 150, "y", 2)
+        val g = { p: String, s: Long -> fs.find(Ref("", "?", "", s, "", p)) }
+        check(g("pCloud/Á/Album 2/CD1/01.mp3", 0) == 2 && g("B/Jiné/CD1/01.mp3", 300) == null && g("B/Jiné/CD2/01.mp3", 0) == null)
+        check(Shared.tail("C:\\Users\\M\\Hudba\\A\\B\\c.mp3") == "Hudba/A/B/c.mp3")
         val (a, b, c, d) = listOf("A", "B", "C", "D").map { Ref("Já", it, "", 100, "") }
         val has = { r: Ref -> r.title != "B" }
         check(Shared.weave(listOf(c, a), listOf(a, b, c), listOf(a.key, c.key)) == listOf(c, a, b))

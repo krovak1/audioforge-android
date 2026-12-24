@@ -2,10 +2,14 @@ package cz.marek.audioforge
 
 import android.net.ConnectivityManager
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import android.os.Build
 import java.io.File
 import java.security.MessageDigest
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -23,6 +27,7 @@ import org.json.JSONObject
  */
 object Share {
     private val FILE = Regex("(mixy|playlisty|fronta)-([A-Za-z0-9]+)\\.json")
+    private val CLOUD = Regex("^(pcloud|onedrive|dav):")
     private const val QUEUE = 300
     private val prefs get() = App.prefs
     private val dir by lazy { File(App.ctx.filesDir, "sdilene").apply { mkdirs() } }
@@ -44,26 +49,31 @@ object Share {
 
     fun ref(t: Track): Ref {
         if (t.live) return Ref("", t.title.ifEmpty { t.id }, t.logo, 0, "radio:" + t.id)
-        val r = if (t.id.startsWith("dav://")) runCatching { Clouds.split(t.id).let { (a, p) -> kind(a) + p } }.getOrDefault("") else ""
-        return Ref(t.artist, t.title, t.album, t.duration / 1000, r)
+        val c = if (t.cloud) runCatching { Clouds.split(t.id) }.getOrNull() else null
+        return Ref(t.artist, t.title, t.album, t.duration / 1000, c?.let { (a, p) -> kind(a) + p }.orEmpty(), c?.let { Shared.tail(it.second) }.orEmpty())
     }
 
-    private fun json(r: Ref) = JSONArray().put(r.artist).put(r.title).put(r.album).put(r.sec).put(r.ref)
+    private fun json(r: Ref) = JSONArray().put(r.artist).put(r.title).put(r.album).put(r.sec).put(r.ref).put(r.file)
     private fun refs(a: JSONArray?): List<Ref> = if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONArray(it) }.filter { it.length() >= 5 && it.optString(1).isNotEmpty() }
-        .map { Ref(it.optString(0), it.optString(1), it.optString(2), it.optLong(3), it.optString(4)) }
+        .map { Ref(it.optString(0), it.optString(1), it.optString(2), it.optLong(3), it.optString(4), it.optString(5).ifEmpty { it.optString(4).let { x -> if (CLOUD.containsMatchIn(x)) Shared.tail(x.substringAfter(':')) else "" } }) }
 
     /** Hledá společnou skladbu tady: nejdřív v knihovně, pak v připojeném cloudu. */
     class Index(l: List<Track>) {
         private val by = HashMap<String, Track>(l.size * 2)
+        private val files = Shared.Files<Track>()
         private val lib = l.associateBy { it.id }
         private val acc = HashMap<String, Account>()
 
         init {
-            for (t in l) if (t.title.isNotEmpty()) by.putIfAbsent(Ref(t.artist, t.title, "", 0, "").key, t)
+            for (t in l) {
+                val k = Ref(t.artist, t.title, "", 0, "").key
+                if (t.title.isNotEmpty()) by.putIfAbsent(k, t)
+                if (t.cloud) runCatching { files.add(Shared.tail(Clouds.split(t.id).second), t.duration / 1000, k, t) }
+            }
             Clouds.all().forEach { acc.putIfAbsent(kind(it), it) }
         }
 
-        fun own(r: Ref) = by[r.key]
+        fun own(r: Ref) = files.find(r) ?: by[r.key]
 
         fun find(r: Ref): Track? {
             own(r)?.let { return it }
@@ -219,52 +229,96 @@ object Share {
         pushing?.cancel()
         pushing = App.scope.launch(Dispatchers.IO) {
             if (!soon) delay(1500)          // rychlé přeskakování se pošle jen jednou
-            runCatching {
+            // výpadek sítě: zkusit to ještě několikrát, novější odeslání tohle zruší
+            for (n in 1..5) if (runCatching {
                 lock.withLock {
                     write(own("fronta"), head().put("ts", now).put("playing", playing).put("flow", flow).put("index", i - from).put("pos", pos)
                         .put("songs", JSONArray(q.subList(from, minOf(q.size, from + QUEUE)).map { json(ref(it)) })))
-                    val a = History.target()
-                    if (a != null && online()) upload(a, "fronta")
+                    History.target()?.let { upload(it, "fronta") }
                 }
-            }
+            }.onFailure { if (it is CancellationException) throw it }.isSuccess) break else delay(15_000L * n)
         }
     }
 
-    /** Průběžně jednou za dvě minuty, kdyby se telefon vypnul. */
-    fun tick() { if (System.currentTimeMillis() - pushed > 120_000) pushQueue(true) }
+    /** Průběžně jednou za minutu, kdyby se telefon vypnul. */
+    fun tick() { if (System.currentTimeMillis() - pushed > 60_000) pushQueue(true) }
 
     private var pulled = 0L
 
+    /** Co naposledy hrálo jinde, pro popisek tlačítka. */
+    class Offer(val pc: Boolean, val label: String)
+    var offer by mutableStateOf<Offer?>(null); private set
+    var busy by mutableStateOf(false); private set
+
+    private class Got(val tracks: List<Track>, val index: Int, val pos: Long, val flow: Boolean, val device: String, val ts: Long)
+    private class Why(s: String) : Exception(s)
+    private fun name(artist: String, title: String) = if (artist.isEmpty()) title else "$artist – $title"
+
+    private fun latest(): JSONObject? {
+        val d = others("fronta").maxByOrNull { it.optLong("ts") }
+        val x = d?.let { refs(it.optJSONArray("songs")).getOrNull(it.optInt("index")) }
+        App.ui { offer = x?.let { Offer(d.optString("type") == "pc", name(it.artist, it.title)) } }
+        return d
+    }
+
+    /** Fronta z jiného zařízení. Bez [force] jen když je novější a jinde se už nehraje; s ním poslední známá vždy, nebo [Why] s vysvětlením. */
+    private suspend fun remote(a: Account, force: Boolean): Got? {
+        latest()
+        lock.withLock { fetch(a, Clouds.historyList(a), "fronta") }
+        val d = latest() ?: if (force) throw Why("V cloudu „${a.name}“ zatím není nic z počítače. AudioForge v počítači musí mít připojený stejný cloud a aspoň chvíli hrát.") else return null
+        val ts = d.optLong("ts")
+        val age = System.currentTimeMillis() - ts
+        // tady se hrálo později, nebo to tam ještě hraje
+        if (!force && (ts <= prefs.p.getLong("q_ts", 0) || d.optBoolean("playing") && age < 180_000)) return null
+        val ix = Index(Library.all)
+        val i = d.optInt("index")
+        val l = refs(d.optJSONArray("songs"))
+        val got = l.mapIndexedNotNull { n, x -> ix.find(x)?.let { n to it } }
+        if (got.isEmpty()) return if (force) throw Why("Skladby z počítače tu v knihovně nejsou. V záložce Cloud přidejte stejnou složku s hudbou.") else null
+        val at = got.indexOfFirst { it.first >= i }.let { if (it < 0) got.size - 1 else it }
+        var pos = if (got[at].first == i) d.optLong("pos") else 0
+        // v počítači mezitím hrálo dál
+        if (got[at].first == i && d.optBoolean("playing") && age in 1..120_000 && l[i].sec > 10) pos = minOf(pos + age, (l[i].sec - 5) * 1000)
+        return Got(got.map { it.second }, at, pos, d.optBoolean("flow"), d.optString("device"), ts)
+    }
+
+    private fun adopt(r: Got) {
+        prefs.p.edit().putLong("q_ts", r.ts).apply()
+        Engine.adopt(r.tracks, r.index, r.pos, r.flow)
+        Engine.message = "Pokračování z jiného zařízení (${r.device}): ${r.tracks[r.index].let { name(it.artist, it.title) }}"
+    }
+
     /** Převezme novější frontu z jiného zařízení, pokud tu zrovna nic nehraje. */
     suspend fun pullQueue(now: Boolean = false) {
-        if (!now && System.currentTimeMillis() - pulled < 20_000 || Engine.wants || !online()) return
+        if (!now && System.currentTimeMillis() - pulled < 20_000 || !online()) return
         val a = History.target() ?: return
         pulled = System.currentTimeMillis()
         Quick.ready()
         // mimo volající úlohu: pomalý server nesmí zdržet spuštění hudby, když volající čeká jen omezenou dobu
-        val r = App.scope.async(Dispatchers.IO) {
-            runCatching {
-                lock.withLock { fetch(a, Clouds.historyList(a), "fronta") }
-                val d = others("fronta").maxByOrNull { it.optLong("ts") } ?: return@runCatching null
-                val ts = d.optLong("ts")
-                // tady se hrálo později, nebo to tam ještě hraje
-                if (ts <= prefs.p.getLong("q_ts", 0) || d.optBoolean("playing") && System.currentTimeMillis() - ts < 180_000) return@runCatching null
-                val ix = Index(Library.all)
-                val i = d.optInt("index")
-                val got = refs(d.optJSONArray("songs")).mapIndexedNotNull { n, x -> ix.find(x)?.let { n to it } }
-                if (got.isEmpty()) return@runCatching null
-                val at = got.indexOfFirst { it.first >= i }.let { if (it < 0) got.size - 1 else it }
-                Got(got.map { it.second }, at, if (got[at].first == i) d.optLong("pos") else 0, d.optBoolean("flow"), d.optString("device"), ts)
-            }.getOrNull()
-        }.await() ?: return
-        withContext(Dispatchers.Main) {
-            if (Engine.wants) return@withContext
-            prefs.p.edit().putLong("q_ts", r.ts).apply()
-            Engine.adopt(r.tracks, r.index, r.pos, r.flow)
-            val t = r.tracks[r.index]
-            Engine.message = "Pokračování z jiného zařízení (${r.device}): ${if (t.artist.isEmpty()) t.title else "${t.artist} – ${t.title}"}"
-        }
+        val r = App.scope.async(Dispatchers.IO) { runCatching { remote(a, false) }.getOrNull() }.await() ?: return
+        withContext(Dispatchers.Main) { if (!Engine.wants) adopt(r) }
     }
 
-    private class Got(val tracks: List<Track>, val index: Int, val pos: Long, val flow: Boolean, val device: String, val ts: Long)
+    /** Tlačítko Pokračovat z počítače: vezme poslední místo z jiného zařízení a hned hraje. Volat z hlavního vlákna. */
+    fun resume() {
+        if (busy) return
+        busy = true
+        Widgets.main.launch {
+            try {
+                val a = History.target() ?: throw Why("Nejdřív v záložce Cloud připojte stejný cloud jako v počítači.")
+                if (!online()) throw Why("Telefon není připojený k internetu.")
+                Quick.ready()
+                val r = withContext(Dispatchers.IO) { remote(a, true) } ?: return@launch
+                adopt(r)
+                pushing?.cancel()           // zastavení předchozí hudby se nesmí uložit jako novější místo
+                Engine.start()
+                busy = false
+                delay(2000)
+                if (Engine.wants) pushQueue(true)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Engine.message = if (e is Why) e.message else "Nepovedlo se: ${e.message ?: e}"
+            } finally { busy = false }
+        }
+    }
 }

@@ -143,6 +143,14 @@ adb shell input keyevent 126; sleep 6; plays "pokračování z počítače"; pop
 adb shell input keyevent 127; sleep 6; F=$(moje fronta); echo "FRONTA: $(head -c 500 "$F")"
 python3 -c "import json,sys; o=json.load(open(sys.argv[1])); assert not o['playing'] and o['pos']>21000 and o['songs'][o['index']][1]=='Skladba 3', o" "$F" || fail "Místo přehrávání se nenahrálo" ""
 crash "pokračování z počítače"
+# tlačítko: vezme i starší místo a skladbu bez značek najde podle složky a názvu souboru
+python3 - <<'P'
+import json, time
+json.dump({"v": 1, "device": "Pracovna", "type": "pc", "ts": int(time.time() * 1000) - 3600000, "playing": False, "flow": False, "index": 1, "pos": 11000,
+  "songs": [["Nikdo", "Nemám", "", 9, "", ""], ["", "bez značky", "", 70, "", "Umělec 6/Deska #6 + ž/2 - soubor 2.mp3"]]}, open("/tmp/cloud/AudioForge/fronta-pocitac1.json", "w"))
+P
+go 0 "" 3; ui 26; tap "Pokračovat z počítače" 26; sleep 7; shot 26-tlacitko; popis | grep -q "Umělec 6" || fail "Tlačítko Pokračovat pustilo něco jiného" "$(popis)"
+plays "tlačítko Pokračovat"; crash "tlačítko Pokračovat"; echo "TLACITKO: $(popis) $(stav)"
 # widget: spuštění bez otevření aplikace, i když vůbec neběží; pak auto
 front() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -q "$PKG" && fail "$1 otevřel aplikaci" ""; true; }
 hraj() { adb shell am start-foreground-service -n $PKG/.PlaybackService -a cz.marek.audioforge.HRAJ --es co "$1" >/dev/null; }

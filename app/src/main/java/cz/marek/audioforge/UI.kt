@@ -310,6 +310,7 @@ fun HomeTab(vm: AppVM) {
     var edit by remember { mutableStateOf(false) }
     if (Library.all.isEmpty() && Library.saved.isEmpty()) return Welcome(vm)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item(key = "pokracovat") { ResumeButton(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp)) }
         item(key = "nahodne") {
             val a = vm.album
             val p = vm.playlist
@@ -329,6 +330,19 @@ fun HomeTab(vm: AppVM) {
         }
     }
     if (edit) HomeEdit(vm) { edit = false }
+}
+
+/** Malé tlačítko: pustí hudbu tam, kde skončila v počítači. */
+@Composable
+fun ResumeButton(modifier: Modifier) {
+    val o = Share.offer
+    FilledTonalButton(onClick = { Share.resume() }, modifier.heightIn(min = 38.dp), enabled = !Share.busy, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 5.dp)) {
+        if (Share.busy) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Computer, null, Modifier.size(18.dp))
+        Column(Modifier.padding(start = 9.dp)) {
+            Text(if (o == null || o.pc) "Pokračovat z počítače" else "Pokračovat z jiného zařízení", fontSize = 13.sp)
+            if (o != null) Text(o.label, fontSize = 11.sp, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 @Composable

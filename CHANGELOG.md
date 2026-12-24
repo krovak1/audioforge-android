@@ -1,5 +1,11 @@
 # Změny
 
+## 1.2.1
+
+- Tlačítko Pokračovat z počítače na kartě Domů: pustí hudbu tam, kde jste v počítači skončili, i když tady zrovna hraje něco jiného. Když to nejde, řekne proč.
+- Stejná skladba se v počítači a v cloudu pozná i podle složky a názvu souboru, nejen podle interpreta a názvu. Funguje to tedy i bez značek a dřív, než se značky z cloudu přečtou.
+- Místo přehrávání se do cloudu ukládá častěji a po výpadku sítě se odeslání zopakuje.
+
 ## 1.2.0
 
 - Společné s počítačem: přes připojený cloud mají mobil i AudioForge pro počítač stejné Daily Mixy a uložené playlisty včetně úprav.
