@@ -3,7 +3,7 @@
 ## 1.2.2
 
 - Pokračovat z počítače je teď malá ikonka play v horní liště vedle nastavení, takže je po ruce na všech kartách a nezabírá místo na Domů.
-- Náhodné album a náhodný playlist jsou na telefonu vedle sebe v malých kartách.
+- Náhodné album a náhodný playlist už nemají vlastní velké karty, jsou v řadě Daily Mix hned za Proudem. Kostkou na obalu se vybere jiné.
 
 ## 1.2.1
 
