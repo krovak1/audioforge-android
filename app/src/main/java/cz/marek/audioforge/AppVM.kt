@@ -95,7 +95,9 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         build()
         if (Synced.rescan) {
             Synced.rescan = false
+            Library.cancel()                // rozběhnuté procházení o nových složkách neví
             viewModelScope.launch {
+                snapshotFlow { Library.scanning }.first { !it }
                 Library.scan(allowed)
                 snapshotFlow { Library.scanning }.first { !it }
                 History.sync(true)          // playlisty se složí, až když je hudba v knihovně

@@ -68,8 +68,8 @@ object Library {
             } catch (e: Exception) {
                 App.ui { error = e.message ?: e.toString() }
             } finally {
+                runCatching { load() }          // až s novou hudbou je hotovo; po zrušení se nenačítá
                 App.ui { scanning = false; status = "" }
-                load()
             }
         }
     }
