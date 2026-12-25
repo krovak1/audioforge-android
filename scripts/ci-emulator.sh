@@ -230,7 +230,7 @@ import json, sys
 o = json.load(open(sys.argv[1])); o["ts"] += 1; o["backup"].update(theme="light", roots=[["dav:10.0.2.2/dav", "/Hudba"]]); json.dump(o, open(sys.argv[1], "w"))
 P
 adb shell pm clear $PKG >/dev/null; sleep 2; adb shell am start -W -n $PKG/.MainActivity; sleep 9; ui 29
-go 3 "--es dav 'http://10.0.2.2:8088/dav|marek|tajne heslo|'" 35; crash "obnova"; go 0 "" 4; shot 29-obnova; crash "obnova"
-has 29-obnova "Moje playlisty"; has 29-obnova "Oblíbené"; text 29-obnova | grep -q "Nově přidaná alba" && fail "Obnova: Domů nemá uložené řady" ""
+go 3 "--es dav 'http://10.0.2.2:8088/dav|marek|tajne heslo|'" 45; crash "obnova"; go 0 "" 4; shot 29-obnova; crash "obnova"
+has 29-obnova "Moje playlisty"; has 29-obnova "Oblíbené"; has 29-obnova "Z počítače"; text 29-obnova | grep -q "Nově přidaná alba" && fail "Obnova: Domů nemá uložené řady" ""
 N=$(ls -t /tmp/cloud/AudioForge/nastaveni-*.json | head -1); [ "$N" != "$F" ] && python3 -c "import json,sys; b=json.load(open(sys.argv[1]))['backup']; assert b['theme']=='light' and b['roots']==[['dav:10.0.2.2/dav','/Hudba']], b" "$N" || fail "Obnova: záloha se nepřevzala" "$(head -c 800 "$N")"
 exit $FAILED

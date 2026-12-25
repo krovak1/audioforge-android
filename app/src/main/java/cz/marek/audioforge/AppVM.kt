@@ -93,7 +93,14 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         account = account?.let { a -> accounts.firstOrNull { it.id == a.id } }
         Engine.reread()
         build()
-        if (Synced.rescan) { Synced.rescan = false; Library.scan(allowed) }
+        if (Synced.rescan) {
+            Synced.rescan = false
+            viewModelScope.launch {
+                Library.scan(allowed)
+                snapshotFlow { Library.scanning }.first { !it }
+                History.sync(true)          // playlisty se složí, až když je hudba v knihovně
+            }
+        }
     }
 
     private fun favTile() = Library.favs.takeIf { it.isNotEmpty() }?.let { Tile("fav", "fav", "Oblíbené", listOf(plural(it.size), Home.names(it, 2)).filter { x -> x.isNotEmpty() }.joinToString(" · "), it) }
