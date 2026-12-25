@@ -170,8 +170,13 @@ go 0 "--ez sync true" 9; shot 28-domu; has 28-domu "Moje playlisty"; crash "nast
 text 28-domu | grep -q "Nově přidaná alba" && fail "Řada vypnutá v počítači je na Domů pořád" ""
 F=$(moje nastaveni); echo "NASTAVENI: $(head -c 1500 "$F")"
 python3 -c "import json,sys; o=json.load(open(sys.argv[1])); s=o['shared']; h=[x['id'] for x in s['home'][1]]; assert s['view'][1]=='list' and h[:2]==['daily','saved'] and s['radio:http://10.0.2.2:1/x'][1]['name']=='Rádio z počítače' and o['backup']['roots'] and o['backup'].get('theme')!='light', o; assert not any(x in open(sys.argv[1]).read() for x in ('tajne','token')), 'heslo'" "$F" || fail "Společné nastavení se nesloučilo" "$(head -c 800 "$F")"
-adb shell am start -n $PKG/.MainActivity --es velikost small >/dev/null; sleep 14
-python3 -c "import json,sys; s=json.load(open(sys.argv[1]))['shared']; assert s['view'][1]=='small', s['view']" "$(moje nastaveni)" || fail "Vlastní změna nastavení se nenahrála" ""
+# rádio odebrané v počítači zmizí i tady
+python3 - <<'P'
+import json
+f = "/tmp/cloud/AudioForge/nastaveni-pocitac1.json"; o = json.load(open(f)); x = o["shared"]["radio:http://10.0.2.2:1/x"]; x[0] += 5; x[1] = None; json.dump(o, open(f, "w"))
+P
+adb shell am start -n $PKG/.MainActivity --es velikost small --ez sync true >/dev/null; sleep 16
+python3 -c "import json,sys; s=json.load(open(sys.argv[1]))['shared']; assert s['view'][1]=='small' and s['radio:http://10.0.2.2:1/x'][1] is None, s" "$(moje nastaveni)" || fail "Vlastní změna nastavení se nenahrála" ""
 adb shell am start -n $PKG/.MainActivity --es velikost grid >/dev/null; sleep 9
 # widget: spuštění bez otevření aplikace, i když vůbec neběží; pak auto
 front() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -q "$PKG" && fail "$1 otevřel aplikaci" ""; true; }
