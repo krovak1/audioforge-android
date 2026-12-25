@@ -1,5 +1,11 @@
 # Změny
 
+## 1.6.0
+
+- **Společné nastavení s počítačem:** pořadí a výběr řad na Domů, velikost obrázků, filtr ID3 tagů, hraní po konci playlistu, hledání textů a oblíbená rádia jsou stejné v počítači i v mobilu. Změna na jednom zařízení se sama ukáže na druhém, vyhrává ta novější.
+- **Záloha ostatního nastavení** ve stejné složce AudioForge v cloudu, zvlášť pro počítač a zvlášť pro mobil. Hesla, přihlášení ani klíče se do ní neukládají.
+- **Obnova po čisté instalaci:** stačí připojit stejný cloud a samy se vrátí playlisty, oblíbené, historie, složky knihovny i nastavení. V Nastavení jde záloha obnovit i ručně a je tam vidět, která zařízení se synchronizují a kdy se naposledy změnila.
+
 ## 1.5.1
 
 - Hudba po konci playlistu neskončí: po Daily Mixu 1 naváže Daily Mix 2 a tak dál, po albu nebo jiném playlistu hudba ve stylu toho, co hrálo naposledy. V Nastavení jde vypnout, při opakování se nic nepřidává.

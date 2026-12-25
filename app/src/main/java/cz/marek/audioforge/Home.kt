@@ -22,7 +22,7 @@ object Home {
     private val NOGENRE = setOf("", "other", "unknown", "misc", "genre", "none", "ostatni", "jine", "neznamy", "undefined",
         "unclassifiable", "default", "<unknown>")
 
-    class Sec(val id: String, val on: Boolean)
+    data class Sec(val id: String, val on: Boolean)
     class Shelf(val id: String, val title: String, val tiles: List<Tile>)
 
     // id, název, výchozí zapnuto

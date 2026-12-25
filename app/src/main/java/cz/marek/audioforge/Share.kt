@@ -23,22 +23,23 @@ import org.json.JSONObject
 
 /**
  * Společné Daily Mixy, playlisty a místo přehrávání mezi mobilem a počítačem. Každé zařízení píše ve složce AudioForge
- * jen svoje soubory mixy-, playlisty-, fronta- a srdce-<zařízení>.json a cizí jen čte. Stejné soubory používá verze pro počítač (share.py).
+ * jen svoje soubory mixy-, playlisty-, fronta-, srdce- a nastaveni-<zařízení>.json a cizí jen čte. Stejné soubory používá verze pro počítač (share.py).
  */
 object Share {
-    private val FILE = Regex("(mixy|playlisty|fronta|srdce)-([A-Za-z0-9]+)\\.json")
+    private val FILE = Regex("(mixy|playlisty|fronta|srdce|nastaveni)-([A-Za-z0-9]+)\\.json")
     private val CLOUD = Regex("^(pcloud|onedrive|dav):")
     private const val QUEUE = 300
     private val prefs get() = App.prefs
-    private val dir by lazy { File(App.ctx.filesDir, "sdilene").apply { mkdirs() } }
+    val dir by lazy { File(App.ctx.filesDir, "sdilene").apply { mkdirs() } }
     private val lock = Mutex()
     private val device get() = History.device
 
-    private fun own(kind: String) = "$kind-$device.json"
-    private fun head() = JSONObject().put("v", 1).put("device", "${Build.MANUFACTURER} ${Build.MODEL}").put("type", "android")
-    private fun read(f: File) = runCatching { JSONObject(f.readText()) }.getOrNull()
-    private fun write(name: String, o: JSONObject) { File(dir, "$name.tmp").apply { writeText(o.toString()) }.renameTo(File(dir, name)) }
-    private fun others(kind: String) = dir.listFiles().orEmpty().sortedBy { it.name }
+    fun own(kind: String) = "$kind-$device.json"
+    fun head() = JSONObject().put("v", 1).put("device", "${Build.MANUFACTURER} ${Build.MODEL}").put("type", "android")
+    fun read(f: File) = runCatching { JSONObject(f.readText()) }.getOrNull()
+    fun write(name: String, o: JSONObject) { File(dir, "$name.tmp").apply { writeText(o.toString()) }.renameTo(File(dir, name)) }
+    fun allOthers() = dir.listFiles().orEmpty().filter { f -> FILE.matchEntire(f.name)?.let { it.groupValues[2] != device } == true }.mapNotNull(::read)
+    fun others(kind: String) = dir.listFiles().orEmpty().sortedBy { it.name }
         .filter { f -> FILE.matchEntire(f.name)?.groupValues?.let { it[1] == kind && it[2] != device } == true }.mapNotNull(::read)
 
     // --- skladby ---
@@ -92,7 +93,7 @@ object Share {
     /** Jiný cloud než minule: cizí soubory pryč a vlastní nahrát znovu. */
     fun forget() {
         dir.listFiles().orEmpty().forEach { f -> FILE.matchEntire(f.name)?.let { if (it.groupValues[2] != device) f.delete() } }
-        for (k in listOf("mixy", "playlisty", "fronta", "srdce")) prefs.put("share_$k", "")
+        for (k in listOf("mixy", "playlisty", "fronta", "srdce", "nastaveni")) prefs.put("share_$k", "")
     }
 
     private fun upload(a: Account, kind: String) {
@@ -121,6 +122,9 @@ object Share {
     suspend fun exchange(a: Account, there: List<Entry>): Boolean = lock.withLock {
         Quick.ready()
         val all = Library.all
+        fetch(a, there, "nastaveni")
+        Synced.exchange()
+        upload(a, "nastaveni")
         val x = fetch(a, there, "mixy", "playlisty", "srdce")
         val f = mergeFavs()
         upload(a, "srdce")

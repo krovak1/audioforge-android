@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
         if (i?.getBooleanExtra("player", false) == true) vm.playerOpen = true
         // jen ladicí sestavení: automatická zkouška v emulátoru připojí cloud bez psaní na klávesnici
         if (BuildConfig.DEBUG) i?.getStringExtra("dav")?.split('|')?.let { (u, n, p, dir) ->
-            vm.addDav("Zkušební cloud", u, n, p) { vm.accounts.firstOrNull()?.let { a -> vm.toggleRoot(a, dir) } }
+            vm.addDav("Zkušební cloud", u, n, p) { if (dir.isNotEmpty()) vm.accounts.firstOrNull()?.let { a -> vm.toggleRoot(a, dir) } }
         }
         if (BuildConfig.DEBUG) i?.getStringExtra("pcloud")?.let { Clouds.pcloudTest = it; vm.openCloud(null) }
         if (BuildConfig.DEBUG) i?.getIntExtra("tab", -1)?.takeIf { it >= 0 }?.let { vm.query = ""; vm.stack.clear(); vm.playerOpen = false; vm.settingsOpen = false; vm.tab = it }
@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
         // spojení se službou: bez něj by se přehrávání neudrželo na pozadí
         link = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
         vm.permission()
+        if (Library.ready) History.sync(wait = 60_000)
         Widgets.main.launch { Share.pullQueue() }       // třeba se mezitím hrálo na počítači
     }
 

@@ -127,6 +127,26 @@ class LogicTest {
         yes(Home.stream(emptyList(), emptyList(), emptyMap(), 20, Random(1), now).isEmpty())
     }
 
+    @Test fun nastaveni() {
+        fun h(vararg l: String) = l.map { Home.Sec(it.trim('-'), it[0] != '-') }
+        eq(Shared.keep(h("daily", "offline", "genre:rock", "best"), h("best", "daily")), h("best", "daily", "offline"))
+        eq(Shared.keep(h("offline", "daily"), h("-daily")), h("offline", "-daily"))
+        val d = mapOf("view" to "grid", "go_on" to "true")
+        val r = "radio:http://a"
+        fun o(ts: Long, v: String?) = Shared.Opt(ts, v)
+        fun m(cur: Map<String, String?>, st: Map<String, Shared.Opt>, now: Long, vararg x: Map<String, Shared.Opt>) = Shared.merge(d + cur, st, x.toList(), now, d).let { it.state to it.take }
+        eq(m(emptyMap(), emptyMap(), 10), emptyMap<String, Shared.Opt>() to emptyMap<String, String?>())                 // výchozí hodnoty se neposílají
+        eq(m(mapOf("view" to "big"), emptyMap(), 10, mapOf("view" to o(5, "small"))), mapOf("view" to o(5, "small")) to mapOf("view" to "small"))    // poprvé platí cloud
+        val st = mapOf("view" to o(5, "small"))
+        eq(m(mapOf("view" to "list"), st, 10, st), mapOf("view" to o(10, "list")) to emptyMap<String, String?>())        // vlastní změna je novější
+        eq(m(mapOf("view" to "small"), st, 30, mapOf("view" to o(20, "grid")), mapOf("view" to o(15, "big"))).second, mapOf("view" to "grid"))
+        eq(m(mapOf("view" to "big"), mapOf("view" to o(99, "list")), 10).first, mapOf("view" to o(100, "big")))          // hodiny pozadu
+        val a = m(mapOf(r to "A"), emptyMap(), 10).first
+        eq(m(emptyMap(), a, 20).first[r], o(20, null))
+        eq(m(mapOf(r to "B"), a, 20).first, a)
+        eq(m(mapOf(r to "A"), a, 30, mapOf(r to o(20, null))).second, mapOf(r to null))
+    }
+
     @Test fun sdilene() {
         val (ma, mb, mc) = listOf("a", "b", "c").map { k -> List(12) { "$k$it" } }
         val ms = listOf(ma, mb, mc)

@@ -29,6 +29,7 @@ class App : Application() {
         }
         prefs = Prefs(this)
         db = Db(this)
+        Synced.watch()
     }
 
     companion object {

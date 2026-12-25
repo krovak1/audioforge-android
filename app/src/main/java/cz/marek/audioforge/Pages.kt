@@ -1,5 +1,8 @@
 package cz.marek.audioforge
 
+import java.util.Locale
+import java.util.Date
+import java.text.SimpleDateFormat
 import android.Manifest
 import android.annotation.SuppressLint
 import android.appwidget.AppWidgetManager
@@ -251,9 +254,9 @@ fun SettingsScreen(vm: AppVM) {
                 HistoryPanel(vm)
                 WidgetPanel()
                 Sect("Stahování a texty")
-                var wifi by remember { mutableStateOf(App.prefs.bool("wifi_only", true)) }
+                var wifi by remember(Synced.version) { mutableStateOf(App.prefs.bool("wifi_only", true)) }
                 Toggle("Stahovat jen přes Wi-Fi", wifi) { wifi = it; App.prefs.put("wifi_only", it); if (Library.offline.values.any { o -> o.state == 0 }) Offline.start() }
-                var net by remember { mutableStateOf(App.prefs.bool("lyrics_net", true)) }
+                var net by remember(Synced.version) { mutableStateOf(App.prefs.bool("lyrics_net", true)) }
                 Toggle("Hledat texty na internetu (LRCLIB)", net) { net = it; App.prefs.put("lyrics_net", it) }
                 Text("Do databáze textů se posílá jen interpret, název, album a délka.", fontSize = 12.sp, color = Dim)
                 val done = Library.offline.values.filter { it.state == 1 }
@@ -306,13 +309,15 @@ private fun CarPanel() {
     }
 }
 
-/** Společná historie poslechu mobilu a počítače; sama se ukládá do připojeného cloudu. */
+/** Co mají mobil a počítač společné; samo se ukládá do připojeného cloudu. */
 @Composable
 private fun HistoryPanel(vm: AppVM) {
     val uri = LocalUriHandler.current
     val at = History.target(vm.accounts)
-    Sect("Měsíční a roční přehled")
-    Text("Best of se skládá z toho, co opravdu dohrajete. Aby byl na mobilu i počítači stejný, ukládá se historie do složky ${History.DIR} ve vašem připojeném cloudu: jen interpret, název, album, počet přehrání a doba poslechu. Ve stejné složce jsou i společné Daily Mixy, playlisty a místo, kde jste přestali poslouchat.", fontSize = 12.sp, color = Dim)
+    var ask by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Synced.look() } }
+    Sect("Synchronizace s počítačem")
+    Text("Ve složce ${History.DIR} ve vašem cloudu jsou společné playlisty, oblíbené, Daily Mixy, historie poslechu pro Best of a místo, kde jste skončili. Společné je i nastavení: řady a velikost obrázků na Domů, filtr ID3 tagů, hraní po konci playlistu, hledání textů a oblíbená rádia. Ostatní nastavení se tam zálohuje zvlášť pro mobil a zvlášť pro počítač. Hesla ani přihlášení se nikam neukládají.", fontSize = 12.sp, color = Dim)
     if (vm.accounts.isEmpty()) return Text("Zatím jen v telefonu. Cloud připojíte na kartě Cloud.", fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         vm.accounts.forEach { a ->
@@ -322,8 +327,18 @@ private fun HistoryPanel(vm: AppVM) {
     }
     if (at != null) Row(verticalAlignment = Alignment.CenterVertically) {
         Text(History.status, Modifier.weight(1f), fontSize = 12.sp, color = if (History.status.startsWith("Nepovedlo")) Bad else Dim)
-        TextButton(onClick = { History.sync(true) }) { Text("Synchronizovat") }
+        TextButton(onClick = { History.sync(true) }) { Text("Sladit teď") }
     }
+    if (at != null) {
+        val time = remember { SimpleDateFormat("d. M. yyyy H:mm", Locale("cs", "CZ")) }
+        Synced.devices.take(8).forEach { d ->
+            Text("${d.name} · ${if (d.pc) "počítač" else "mobil"}" + if (d.ts > 0) " · ${time.format(Date(d.ts))}" else "", fontSize = 12.sp, color = Dim)
+        }
+        if (Synced.backup != null) OutlinedButton(onClick = { ask = true }, Modifier.padding(top = 6.dp)) { Text("Obnovit nastavení ze zálohy") }
+    }
+    if (ask) AlertDialog(onDismissRequest = { ask = false }, title = { Text("Obnovit nastavení") },
+        text = { Text("Převzít vzhled, ekvalizér, složky z cloudu a další nastavení, které uložil telefon „${Synced.backup}“? Současné nastavení se přepíše.") },
+        confirmButton = { Button(onClick = { ask = false; Synced.restoreNow() }) { Text("Obnovit") } }, dismissButton = { TextButton(onClick = { ask = false }) { Text("Zrušit") } })
 }
 
 @Composable

@@ -342,6 +342,7 @@ fun Welcome(vm: AppVM) {
         Text("Vítejte v AudioForge", fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text("Tady se objeví náhodná alba, Daily Mix a další výběry z vaší hudby. Odkud ji má AudioForge brát?", color = Dim, modifier = Modifier.padding(top = 10.dp, bottom = 18.dp))
         Button(onClick = { vm.tab = 3 }) { Text("pCloud, OneDrive nebo jiný cloud") }
+        Text("Máte už AudioForge v počítači nebo jste ho měli dřív? Připojte stejný cloud a samy se vrátí playlisty, oblíbené, historie i nastavení.", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
         if (!vm.allowed) OutlinedButton(onClick = { ask.launch(permissions()) }, Modifier.padding(top = 8.dp)) { Text("Hudba v telefonu") }
         else Text("V telefonu jsem zatím žádnou hudbu nenašel.", color = Dim, modifier = Modifier.padding(top = 8.dp))
         OutlinedButton(onClick = { vm.tab = 4 }, Modifier.padding(top = 8.dp)) { Text("Jen pustit rádio") }

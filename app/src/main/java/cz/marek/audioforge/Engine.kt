@@ -422,6 +422,16 @@ object Engine {
 
     /** Po konci playlistu hrát dál. */
     var goOn by mutableStateOf(App.prefs.bool("go_on", true)); private set
+    /** Nastavení se převzalo z jiného zařízení nebo ze zálohy. */
+    fun reread() {
+        fadeSec = prefs.int("fade", 6)
+        if (fadeSec == 0) unprepare()
+        fadeAlbums = prefs.bool("fade_albums", true)
+        val x = prefs.bool("go_on", true)
+        if (x != goOn) { goOn = x; if (x) fill() }
+        Eq.reread()
+    }
+
     fun pickGoOn(x: Boolean) { goOn = x; prefs.put("go_on", x); if (x) fill() }
 
     /** Hraje poslední skladba fronty: připravit, co bude dál. Další Daily Mix, nebo hudbu v podobném stylu. */
@@ -604,6 +614,14 @@ object Eq {
         runCatching { bass = BassBoost(0, session) }
         bassLevel = App.prefs.int("bass", 0)
         enable(App.prefs.bool("eq_on", false))
+    }
+
+    fun reread() {
+        if (!available) return          // načte se při prvním přehrání
+        App.prefs.str("eq").split(',').mapNotNull { it.toIntOrNull() }.takeIf { it.size == freqs.size }?.let { levels = it }
+        bassLevel = App.prefs.int("bass", 0)
+        on = App.prefs.bool("eq_on", false)
+        apply()
     }
 
     fun enable(x: Boolean) {

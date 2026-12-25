@@ -72,8 +72,28 @@ class AppVM(app: Application) : AndroidViewModel(app) {
 
     fun saveLayout(l: List<Home.Sec>) {
         layout = l
-        prefs.put("home", l.map { JSONObject().put("id", it.id).put("on", it.on) })
+        Synced.saveHome(l)
         build()
+    }
+
+    /** Nastavení převzaté z počítače, jiného telefonu nebo ze zálohy se ukáže hned. */
+    private fun reread() {
+        theme = prefs.str("theme", "dark")
+        view = prefs.str("view", "grid")
+        tagFilter = prefs.int("id3", 0)
+        homeFrom = prefs.str("home_from", "prefer")
+        layout = readLayout()
+        favs = Radio.favorites()
+        radioCc = prefs.str("radio_cc", "CZ")
+        lyricsOpen = prefs.bool("lyrics_open", false)
+        vizOpen = prefs.bool("viz_open", false)
+        viz = prefs.str("viz", "bars").takeIf { k -> VIZ.any { it.first == k } } ?: "bars"
+        lcdViz = prefs.str("lcd_viz", "bars")
+        accounts = Clouds.all()
+        account = account?.let { a -> accounts.firstOrNull { it.id == a.id } }
+        Engine.reread()
+        build()
+        if (Synced.rescan) { Synced.rescan = false; Library.scan(allowed) }
     }
 
     private fun favTile() = Library.favs.takeIf { it.isNotEmpty() }?.let { Tile("fav", "fav", "Oblíbené", listOf(plural(it.size), Home.names(it, 2)).filter { x -> x.isNotEmpty() }.joinToString(" · "), it) }
@@ -362,6 +382,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
                 Library.scan(allowed)
                 if (Library.offline.values.any { it.state == 0 }) Offline.start()
             }
+            launch { snapshotFlow { Synced.version }.collect { if (it > 0) reread() } }
             History.sync()
             launch { snapshotFlow { listOf(Library.all, Library.saved, Library.offline, History.version) }.collectLatest { delay(120); build() } }
             launch { while (true) { delay(30_000); if (day.isNotEmpty() && day != LocalDate.now().toString()) build() } }

@@ -104,6 +104,10 @@ object History {
         return out
     }
 
+    /** Nic se tu ještě neposlouchalo. */
+    @Synchronized
+    fun untouched(): Boolean { load(); return mine.values.all { it.isEmpty() } }
+
     /** Kam se historie ukládá: vybraný účet, jinak ten připojený; pCloud má přednost před OneDrivem a WebDAVem, stejně jako na počítači. */
     fun target(l: List<Account> = Clouds.all()): Account? {
         if (account == OFF) return null
@@ -130,9 +134,9 @@ object History {
         return true
     }
 
-    /** Nahraje vlastní změny a stáhne soubory ostatních zařízení. Bez [now] nejvýš jednou za čtvrt hodiny. */
-    fun sync(now: Boolean = false) {
-        if (!now && System.currentTimeMillis() - synced < 900_000) return
+    /** Nahraje vlastní změny a stáhne soubory ostatních zařízení. Bez [now] nejvýš jednou za [wait]. */
+    fun sync(now: Boolean = false, wait: Long = 900_000) {
+        if (!now && System.currentTimeMillis() - synced < wait) return
         if (!now && App.ctx.getSystemService(ConnectivityManager::class.java)?.activeNetwork == null) return
         synced = System.currentTimeMillis()
         App.scope.launch(Dispatchers.IO) {

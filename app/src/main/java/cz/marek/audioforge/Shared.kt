@@ -142,4 +142,45 @@ object Shared {
         }
         return Step(st, sh, writes, gone, ren)
     }
+
+    // --- společné nastavení ---
+    /** Hodnota nastavení v textové podobě a čas změny; null = odebráno (jen rádia). */
+    data class Opt(val ts: Long, val v: String?)
+    class Merged(val state: Map<String, Opt>, val take: Map<String, String?>)
+    const val RADIO = "radio:"
+
+    /** Řady karty Domů, které druhá strana nezná, zůstanou za stejným předchůdcem. Odebrané žánry se nevracejí. */
+    fun keep(old: List<Home.Sec>, new: List<Home.Sec>): List<Home.Sec> {
+        val out = new.toMutableList()
+        old.forEachIndexed { i, x ->
+            if (x.id.startsWith("genre:") || out.any { it.id == x.id }) return@forEachIndexed
+            val at = (i - 1 downTo 0).firstNotNullOfOrNull { j -> out.indexOfFirst { it.id == old[j].id }.takeIf { it >= 0 } }?.plus(1) ?: 0
+            out.add(at, x)
+        }
+        return out
+    }
+
+    private fun same(k: String, a: String?, b: String?) = if (k.startsWith(RADIO)) (a == null) == (b == null) else a == b
+
+    /**
+     * [cur] hodnoty v telefonu, [state] poslední společná podoba, [remotes] ostatní zařízení. Vyhrává novější změna. Poprvé má přednost to,
+     * co už v cloudu je; výchozí hodnoty se neposílají, aby nic nepřepsaly. Stejně to dělá verze pro počítač (shared_settings.merge).
+     */
+    fun merge(cur: Map<String, String?>, state: Map<String, Opt>, remotes: List<Map<String, Opt>>, now: Long, defaults: Map<String, String>): Merged {
+        val st = LinkedHashMap(state)
+        for (k in cur.keys + state.keys.filter { it.startsWith(RADIO) }) {
+            val v = cur[k]
+            val s = st[k]
+            if (s != null) { if (!same(k, v, s.v)) st[k] = Opt(maxOf(now, s.ts + 1), v) }
+            else if (remotes.none { k in it } && !same(k, v, defaults[k])) st[k] = Opt(now, v)
+        }
+        val take = LinkedHashMap<String, String?>()
+        val new = LinkedHashMap<String, Opt>()
+        for (r in remotes) for ((k, x) in r) if (x.ts > (new[k]?.ts ?: Long.MIN_VALUE)) new[k] = x
+        for ((k, x) in new) if (x.ts > (st[k]?.ts ?: Long.MIN_VALUE)) {
+            st[k] = x
+            if (!same(k, if (k in cur) cur[k] else defaults[k], x.v)) take[k] = x.v
+        }
+        return Merged(st, take)
+    }
 }

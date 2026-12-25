@@ -158,6 +158,21 @@ F=$(moje srdce); echo "SRDCE: $(head -c 700 "$F")"
 python3 -c "import json,sys; s=json.load(open(sys.argv[1]))['songs']; assert {(x[2],x[3]) for x in s.values() if x[1]}=={('Umělec 6','Skladba 2'),('Umělec 7','Skladba 1')}, s" "$F" || fail "Srdíčka se nesloučila" ""
 tap "Přidat do playlistu" 27-srdicko; sleep 3; shot 27-pridat; has 27-pridat "Z počítače"; adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 1
 go 2 "" 3; shot 27-playlisty; has 27-playlisty "Oblíbené"; tap "Oblíbené" 27-playlisty; sleep 3; shot 27-oblibene; has 27-oblibene "Umělec 7"; has 27-oblibene "Umělec 6"; crash "oblíbené"
+# společné nastavení: vzhled Domů a oblíbené rádio z počítače se ukáže samo, vlastní změna se pošle zpět
+python3 - <<'P'
+import json, time
+t = int(time.time() * 1000) + 60000
+json.dump({"v": 1, "device": "Pracovna", "type": "pc", "ts": t, "backup": {"theme": "light"}, "shared": {"view": [t, "list"], "tags": [t, 0],
+  "home": [t, [{"id": i, "on": x} for i, x in (("daily", True), ("saved", True), ("best", False), ("recent", True), ("added", False), ("random", False))]],
+  "radio:http://10.0.2.2:1/x": [t, {"name": "Rádio z počítače", "url": "http://10.0.2.2:1/x", "bitrate": 128}]}}, open("/tmp/cloud/AudioForge/nastaveni-pocitac1.json", "w"))
+P
+go 0 "--ez sync true" 9; shot 28-domu; has 28-domu "Moje playlisty"; crash "nastavení z počítače"
+text 28-domu | grep -q "Nově přidaná alba" && fail "Řada vypnutá v počítači je na Domů pořád" ""
+F=$(moje nastaveni); echo "NASTAVENI: $(head -c 1500 "$F")"
+python3 -c "import json,sys; o=json.load(open(sys.argv[1])); s=o['shared']; h=[x['id'] for x in s['home'][1]]; assert s['view'][1]=='list' and h[:2]==['daily','saved'] and s['radio:http://10.0.2.2:1/x'][1]['name']=='Rádio z počítače' and o['backup']['roots'] and o['backup'].get('theme')!='light', o; assert not any(x in open(sys.argv[1]).read() for x in ('tajne','token')), 'heslo'" "$F" || fail "Společné nastavení se nesloučilo" "$(head -c 800 "$F")"
+adb shell am start -n $PKG/.MainActivity --es velikost small >/dev/null; sleep 14
+python3 -c "import json,sys; s=json.load(open(sys.argv[1]))['shared']; assert s['view'][1]=='small', s['view']" "$(moje nastaveni)" || fail "Vlastní změna nastavení se nenahrála" ""
+adb shell am start -n $PKG/.MainActivity --es velikost grid >/dev/null; sleep 9
 # widget: spuštění bez otevření aplikace, i když vůbec neběží; pak auto
 front() { adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -q "$PKG" && fail "$1 otevřel aplikaci" ""; true; }
 hraj() { adb shell am start-foreground-service -n $PKG/.PlaybackService -a cz.marek.audioforge.HRAJ --es co "$1" >/dev/null; }
@@ -199,7 +214,18 @@ Q
 [ -n "$X" ] && adb shell input tap $X || fail "Rádia: žádná stanice" ""; sleep 14; plays "rádio"; adb shell am start -n $PKG/.MainActivity --ez player true >/dev/null; sleep 3; shot 17-radio
 go 0 "" 2; ui 18; tap "Nastavení" 18; sleep 3; shot 18-nastaveni; crash "nastavení"; has 18-nastaveni "Hlavně cloud"
 adb shell input swipe 160 500 160 330 400; sleep 2; shot 18-prolinani; has 18-prolinani "Prolínání skladeb"
-adb shell input swipe 160 500 160 100 400; sleep 1; adb shell input swipe 160 500 160 100 400; sleep 2; shot 18-auto; has 18-auto "Best of se skládá"
+adb shell input swipe 160 500 160 100 400; sleep 1; adb shell input swipe 160 500 160 100 400; sleep 2; shot 18-auto; has 18-auto "Synchronizace s počítačem"; has 18-auto "Pracovna"
 # po zavření si pamatuje frontu a knihovnu
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity; sleep 8; crash "nové spuštění"; shot 19-znovu; has 19-znovu "Daily Mix"
+# čistá instalace: po připojení stejného cloudu se samo vrátí nastavení, složky knihovny, playlisty i oblíbené
+nohup wsgidav --config /tmp/dav.yaml > /tmp/dav2.log 2>&1 &
+sleep 3
+F=$(moje nastaveni); python3 - "$F" <<'P'
+import json, sys
+o = json.load(open(sys.argv[1])); o["ts"] += 1; o["backup"].update(theme="light", roots=[["dav:10.0.2.2/dav", "/Hudba"]]); json.dump(o, open(sys.argv[1], "w"))
+P
+adb shell pm clear $PKG >/dev/null; sleep 2; adb shell am start -W -n $PKG/.MainActivity; sleep 9; ui 29
+go 3 "--es dav 'http://10.0.2.2:8088/dav|marek|tajne heslo|'" 35; crash "obnova"; go 0 "" 4; shot 29-obnova; crash "obnova"
+has 29-obnova "Moje playlisty"; has 29-obnova "Oblíbené"; text 29-obnova | grep -q "Nově přidaná alba" && fail "Obnova: Domů nemá uložené řady" ""
+N=$(ls -t /tmp/cloud/AudioForge/nastaveni-*.json | head -1); [ "$N" != "$F" ] && python3 -c "import json,sys; b=json.load(open(sys.argv[1]))['backup']; assert b['theme']=='light' and b['roots']==[['dav:10.0.2.2/dav','/Hudba']], b" "$N" || fail "Obnova: záloha se nepřevzala" "$(head -c 800 "$N")"
 exit $FAILED
