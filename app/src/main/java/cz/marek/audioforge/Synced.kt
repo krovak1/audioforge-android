@@ -177,7 +177,7 @@ object Synced {
             is String -> if (d is String) e.putString(k, v)
         }
         e.putString("daily", "{}").apply()
-        b.optJSONArray("roots")?.let { prefs.put("roots_back", json(pairs(it))) }
+        b.optJSONArray("roots")?.let { prefs.put("roots_back", json(pairs(it)).toString()) }
         return true
     }
 
@@ -189,7 +189,7 @@ object Synced {
             val a = Clouds.all().first { cloud(it) == c }
             if (p !in a.roots) { Clouds.save(a.copy(roots = a.roots + p)); rescan = true }
         }
-        prefs.put("roots_back", json(wait))
+        prefs.put("roots_back", json(wait).toString())
         return ok.isNotEmpty()
     }
 
