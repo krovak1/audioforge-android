@@ -55,6 +55,11 @@ class H(BaseHTTPRequestHandler):
             with open(f"{full}/{up[0]}", "wb") as f:
                 f.write(up[1])
             return self.js(result=0)
+        if m in ("deletefile", "deletefolder"):
+            if not os.path.exists(full):
+                return self.js(result=2009, error="File not found.")
+            (os.remove if m == "deletefile" else os.rmdir)(full)
+            return self.js(result=0)
         if m == "listfolder":
             if not os.path.isdir(full):
                 return self.js(result=2005, error="Directory does not exist.")

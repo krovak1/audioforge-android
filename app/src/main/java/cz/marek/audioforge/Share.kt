@@ -22,11 +22,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Společné Daily Mixy, playlisty a místo přehrávání mezi mobilem a počítačem. Každé zařízení píše ve složce AudioForge
- * jen svoje soubory mixy-, playlisty-, fronta-, srdce- a nastaveni-<zařízení>.json a cizí jen čte. Stejné soubory používá verze pro počítač (share.py).
+ * Společné Daily Mixy, playlisty a místo přehrávání mezi mobilem a počítačem. Každé zařízení píše ve složce Databáze/audioforge
+ * jen svoje soubory mixy-, playlisty-, fronta-, srdce-, nastaveni- a hrano-<zařízení>.json a cizí jen čte. Stejné soubory používá verze pro počítač (share.py).
  */
 object Share {
-    private val FILE = Regex("(mixy|playlisty|fronta|srdce|nastaveni)-([A-Za-z0-9]+)\\.json")
+    private val FILE = Regex("(mixy|playlisty|fronta|srdce|nastaveni|hrano)-([A-Za-z0-9]+)\\.json")
     private val CLOUD = Regex("^(pcloud|onedrive|dav):")
     private const val QUEUE = 300
     private val prefs get() = App.prefs
@@ -93,7 +93,7 @@ object Share {
     /** Jiný cloud než minule: cizí soubory pryč a vlastní nahrát znovu. */
     fun forget() {
         dir.listFiles().orEmpty().forEach { f -> FILE.matchEntire(f.name)?.let { if (it.groupValues[2] != device) f.delete() } }
-        for (k in listOf("mixy", "playlisty", "fronta", "srdce", "nastaveni")) prefs.put("share_$k", "")
+        for (k in listOf("mixy", "playlisty", "fronta", "srdce", "nastaveni", "hrano")) prefs.put("share_$k", "")
     }
 
     private fun upload(a: Account, kind: String) {
@@ -125,6 +125,8 @@ object Share {
         fetch(a, there, "nastaveni")
         Synced.exchange()
         upload(a, "nastaveni")
+        fetch(a, there, "hrano")
+        upload(a, "hrano")
         val x = fetch(a, there, "mixy", "playlisty", "srdce")
         val f = mergeFavs()
         upload(a, "srdce")
@@ -213,6 +215,32 @@ object Share {
     fun listsChanged() {
         later?.cancel()
         later = App.scope.launch { delay(5000); History.sync(true) }
+    }
+
+    // --- co kdy hrálo, aby se Proud neopakoval ani mezi zařízeními ---
+    private fun times(o: JSONObject?): Map<String, Long> {
+        val s = o?.optJSONObject("songs") ?: return emptyMap()
+        return s.keys().asSequence().associateWith { s.optLong(it) }.filterValues { it > 0 }
+    }
+
+    /** Skladba začala hrát (i když ji pak posluchač přeskočí). Pamatuje se měsíc; čas je v sekundách jako na počítači. */
+    fun noteHeard(t: Track) {
+        if (t.live || t.artist.isEmpty() || t.title.isEmpty()) return
+        App.scope.launch(Dispatchers.IO) {
+            synchronized(heardLock) {
+                val now = System.currentTimeMillis() / 1000
+                val l = times(read(File(dir, own("hrano")))).filterValues { it > now - 30 * 86_400 } + (Home.song(t) to now)
+                write(own("hrano"), head().put("songs", JSONObject().also { o -> l.entries.sortedByDescending { it.value }.take(4000).forEach { (k, v) -> o.put(k, v) } }))
+            }
+        }
+    }
+    private val heardLock = Any()
+
+    /** Klíč skladby → kdy naposledy hrála (s), ze všech zařízení. */
+    fun heard(): Map<String, Long> {
+        val out = HashMap<String, Long>()
+        for (o in others("hrano") + listOfNotNull(read(File(dir, own("hrano"))))) times(o).forEach { (k, v) -> out.merge(k, v, ::maxOf) }
+        return out
     }
 
     // --- srdíčka: oblíbené skladby, jen pro AudioForge ---

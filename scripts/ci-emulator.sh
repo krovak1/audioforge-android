@@ -113,30 +113,36 @@ adb shell input keyevent 126; sleep 3; plays "po pauze v prolínání"; popis | 
 adb shell input keyevent 88; sleep 4; plays "předchozí po prolnutí"; crash "pauza v prolínání"
 # společná historie: přes WebDAV i pCloud nahrát svou, stáhnout tu z počítače a složit Best of
 M=$(python3 -c "import datetime as d; x=d.date.today().replace(day=1)-d.timedelta(days=1); print('Best of', 'leden únor březen duben květen červen červenec srpen září říjen listopad prosinec'.split()[x.month-1], x.year)")
+# soubory počítače se starší verzí jsou ještě ve staré složce v kořenu cloudu, aplikace je má přesunout
+mkdir -p /tmp/cloud/AudioForge
 python3 - <<'P'
 import datetime, json
 s = lambda n, k: [f"Umělec {n}", f"Skladba {k}", f"Deska {n}", 60, ""]
 json.dump({"v": 1, "device": "Pracovna", "type": "pc", "lists": {"z pocitace": {"name": "Z počítače", "ts": 5, "del": False, "songs": [s(3, 1), s(4, 2), ["Nikdo", "Nemám", "", 9, ""]]}}}, open("/tmp/cloud/AudioForge/playlisty-pocitac1.json", "w"))
 json.dump({"v": 1, "device": "Pracovna", "type": "pc", "songs": {"umelec 7|skladba 1": [5, True, *s(7, 1), ""]}}, open("/tmp/cloud/AudioForge/srdce-pocitac1.json", "w"))
 P
-moje() { ls /tmp/cloud/AudioForge/$1-*.json 2>/dev/null | grep -v pocitac1 | head -1; }
+moje() { ls /tmp/cloud/Databáze/audioforge/$1-*.json 2>/dev/null | grep -v pocitac1 | head -1; }
 for t in webdav pcloud; do
-  rm -f $(ls /tmp/cloud/AudioForge/*.json | grep -v pocitac1)
+  rm -f $(ls /tmp/cloud/Databáze/audioforge/*.json | grep -v pocitac1)
+  [ $t = pcloud ] && { mkdir -p /tmp/cloud/AudioForge; mv /tmp/cloud/Databáze/audioforge/*-pocitac1* /tmp/cloud/AudioForge/; }
   adb shell am start -n $PKG/.MainActivity --ei tab 2 --es historie $t >/dev/null; sleep 8
-  F=$(moje historie); [ -n "$F" ] || { fail "Historie ($t) se nenahrála" "$(ls /tmp/cloud/AudioForge)"; continue; }
+  F=$(moje historie); [ -n "$F" ] || { fail "Historie ($t) se nenahrála" "$(ls /tmp/cloud/Databáze/audioforge)"; continue; }
   echo "HISTORIE $t: $(head -c 400 "$F")"; python3 -c "import json,sys; m=json.load(open(sys.argv[1]))['months']; assert sum(len(x) for x in m.values())>0" "$F" || fail "Historie ($t) je prázdná" ""
   shot "23-playlisty-$t"; has "23-playlisty-$t" "$M"; crash "historie $t"
 done
+[ -e /tmp/cloud/AudioForge ] && fail "Stará složka v cloudu zůstala" "$(ls -la /tmp/cloud/AudioForge)"
+for f in historie playlisty srdce; do ls /tmp/cloud/Databáze/audioforge/$f-pocitac1* >/dev/null || fail "Soubor $f z počítače se nepřesunul" ""; done
+F=$(moje hrano); python3 -c "import json,sys; s=json.load(open(sys.argv[1]))['songs']; assert s and all('|' in k and v>1e9 for k,v in s.items()), s" "$F" || fail "Co hrálo se nenahrálo" "$(ls /tmp/cloud/Databáze/audioforge)"
 tap "$M" 23-playlisty-pcloud; sleep 3; shot 24-prehled; has 24-prehled "Přehled poslechu"; has 24-prehled "Umělec 5"
 # playlist z počítače a pokračování tam, kde počítač skončil
 has 23-playlisty-pcloud "Z počítače"
 F=$(moje playlisty); python3 -c "import json,sys; l=json.load(open(sys.argv[1]))['lists']; assert len(l['z pocitace']['songs'])==3" "$F" || fail "Playlist z počítače se cestou poškodil" "$(head -c 600 "$F")"
-[ -n "$(moje mixy)" ] || fail "Daily Mixy se nenahrály" "$(ls /tmp/cloud/AudioForge)"
+[ -n "$(moje mixy)" ] || fail "Daily Mixy se nenahrály" "$(ls /tmp/cloud/Databáze/audioforge)"
 adb shell input keyevent 127; sleep 5
 python3 - <<'P'
 import json, time
 json.dump({"v": 1, "device": "Pracovna", "type": "pc", "ts": int(time.time() * 1000) + 3000, "playing": False, "flow": False, "index": 2, "pos": 21000,
-  "songs": [["Nikdo", "Nemám", "", 9, ""], ["Umělec 3", "Skladba 1", "Deska 3", 60, ""], ["Umělec 3", "Skladba 3", "Deska 3", 60, ""], ["Umělec 3", "Skladba 4", "Deska 3", 60, ""]]}, open("/tmp/cloud/AudioForge/fronta-pocitac1.json", "w"))
+  "songs": [["Nikdo", "Nemám", "", 9, ""], ["Umělec 3", "Skladba 1", "Deska 3", 60, ""], ["Umělec 3", "Skladba 3", "Deska 3", 60, ""], ["Umělec 3", "Skladba 4", "Deska 3", 60, ""]]}, open("/tmp/cloud/Databáze/audioforge/fronta-pocitac1.json", "w"))
 P
 adb shell am start -n $PKG/.MainActivity --ez fronta true --ez player true >/dev/null; sleep 6; shot 25-pokracovani; echo "POKRACOVANI: $(popis) $(stav)"
 has 25-pokracovani "Skladba 3"; has 25-pokracovani "0:21"; stav | grep -qE 'PLAYING|state=3' && fail "Převzatá fronta začala hrát sama" "$(stav)"
@@ -148,7 +154,7 @@ crash "pokračování z počítače"
 python3 - <<'P'
 import json, time
 json.dump({"v": 1, "device": "Pracovna", "type": "pc", "ts": int(time.time() * 1000) - 3600000, "playing": False, "flow": False, "index": 1, "pos": 11000,
-  "songs": [["Nikdo", "Nemám", "", 9, "", ""], ["", "bez značky", "", 70, "", "Umělec 6/Deska #6 + ž/2 - soubor 2.mp3"]]}, open("/tmp/cloud/AudioForge/fronta-pocitac1.json", "w"))
+  "songs": [["Nikdo", "Nemám", "", 9, "", ""], ["", "bez značky", "", 70, "", "Umělec 6/Deska #6 + ž/2 - soubor 2.mp3"]]}, open("/tmp/cloud/Databáze/audioforge/fronta-pocitac1.json", "w"))
 P
 go 0 "" 3; ui 26; tap "Pokračovat z počítače" 26; sleep 7; shot 26-tlacitko; popis | grep -q "Umělec 6" || fail "Tlačítko Pokračovat pustilo něco jiného" "$(popis)"
 plays "tlačítko Pokračovat"; crash "tlačítko Pokračovat"; echo "TLACITKO: $(popis) $(stav)"
@@ -164,7 +170,7 @@ import json, time
 t = int(time.time() * 1000) + 60000
 json.dump({"v": 1, "device": "Pracovna", "type": "pc", "ts": t, "backup": {"theme": "light"}, "shared": {"view": [t, "list"], "tags": [t, 0],
   "home": [t, [{"id": i, "on": x} for i, x in (("daily", True), ("saved", True), ("best", False), ("recent", True), ("added", False), ("random", False))]],
-  "radio:http://10.0.2.2:1/x": [t, {"name": "Rádio z počítače", "url": "http://10.0.2.2:1/x", "bitrate": 128}]}}, open("/tmp/cloud/AudioForge/nastaveni-pocitac1.json", "w"))
+  "radio:http://10.0.2.2:1/x": [t, {"name": "Rádio z počítače", "url": "http://10.0.2.2:1/x", "bitrate": 128}]}}, open("/tmp/cloud/Databáze/audioforge/nastaveni-pocitac1.json", "w"))
 P
 go 0 "--ez sync true" 9; shot 28-domu; has 28-domu "Moje playlisty"; crash "nastavení z počítače"
 text 28-domu | grep -q "Nově přidaná alba" && fail "Řada vypnutá v počítači je na Domů pořád" ""
@@ -173,7 +179,7 @@ python3 -c "import json,sys; o=json.load(open(sys.argv[1])); s=o['shared']; h=[x
 # rádio odebrané v počítači zmizí i tady
 python3 - <<'P'
 import json
-f = "/tmp/cloud/AudioForge/nastaveni-pocitac1.json"; o = json.load(open(f)); x = o["shared"]["radio:http://10.0.2.2:1/x"]; x[0] += 5; x[1] = None; json.dump(o, open(f, "w"))
+f = "/tmp/cloud/Databáze/audioforge/nastaveni-pocitac1.json"; o = json.load(open(f)); x = o["shared"]["radio:http://10.0.2.2:1/x"]; x[0] += 5; x[1] = None; json.dump(o, open(f, "w"))
 P
 adb shell am start -n $PKG/.MainActivity --es velikost small --ez sync true >/dev/null; sleep 16
 python3 -c "import json,sys; s=json.load(open(sys.argv[1]))['shared']; assert s['view'][1]=='small' and s['radio:http://10.0.2.2:1/x'][1] is None, s" "$(moje nastaveni)" || fail "Vlastní změna nastavení se nenahrála" ""
@@ -232,5 +238,5 @@ P
 adb shell pm clear $PKG >/dev/null; sleep 2; adb shell am start -W -n $PKG/.MainActivity; sleep 9; ui 29
 go 3 "--es dav 'http://10.0.2.2:8088/dav|marek|tajne heslo|'" 45; crash "obnova"; go 0 "" 4; shot 29-obnova; crash "obnova"
 has 29-obnova "Moje playlisty"; has 29-obnova "Oblíbené"; has 29-obnova "Z počítače"; text 29-obnova | grep -q "Nově přidaná alba" && fail "Obnova: Domů nemá uložené řady" ""
-N=$(ls -t /tmp/cloud/AudioForge/nastaveni-*.json | head -1); [ "$N" != "$F" ] && python3 -c "import json,sys; b=json.load(open(sys.argv[1]))['backup']; assert b['theme']=='light' and b['roots']==[['dav:10.0.2.2/dav','/Hudba']], b" "$N" || fail "Obnova: záloha se nepřevzala" "$(head -c 800 "$N")"
+N=$(ls -t /tmp/cloud/Databáze/audioforge/nastaveni-*.json | head -1); [ "$N" != "$F" ] && python3 -c "import json,sys; b=json.load(open(sys.argv[1]))['backup']; assert b['theme']=='light' and b['roots']==[['dav:10.0.2.2/dav','/Hudba']], b" "$N" || fail "Obnova: záloha se nepřevzala" "$(head -c 800 "$N")"
 exit $FAILED

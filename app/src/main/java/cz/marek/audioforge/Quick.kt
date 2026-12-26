@@ -61,7 +61,7 @@ object Quick {
         val s = HashMap(skips())
         return withContext(Dispatchers.Default) {
             val use = Home.source(all, prefs.str("home_from", "prefer"), LocalDate.now().toString())
-            Home.stream(use, last, s, n, kotlin.random.Random.Default, System.currentTimeMillis(), keep)
+            Home.stream(use, last, s, n, kotlin.random.Random.Default, System.currentTimeMillis(), keep, Share.heard())
         }
     }
 

@@ -352,13 +352,47 @@ object Clouds {
         "onedrive" -> graph(a, "$APPROOT/children?\$top=200&\$select=name,size,folder").getJSONArray("value").let { v ->
             (0 until v.length()).map { v.getJSONObject(it) }.map { Entry(it.getString("name"), "/" + it.getString("name"), it.has("folder"), it.optLong("size")) }
         }
-        "pcloud" -> { pcloud(a, "createfolderifnotexists", "path" to "/${History.DIR}"); listPcloud(a, "/${History.DIR}") }
         else -> {
-            val r = Request.Builder().url(a.url + "/" + History.DIR + "/").header("Authorization", auth(a)).method("MKCOL", null).build()
-            http.newCall(r).execute().use { if (it.code == 401 || it.code == 403) throw CloudError(AUTH_FAIL) }      // 405 = složka už je
-            list(a, "/${History.DIR}")
+            val parts = History.DIR.split('/')
+            for (i in parts.indices) {
+                val p = "/" + parts.take(i + 1).joinToString("/")
+                if (a.type == "pcloud") pcloud(a, "createfolderifnotexists", "path" to p)
+                else http.newCall(Request.Builder().url(a.url + encode(p) + "/").header("Authorization", auth(a)).method("MKCOL", null).build())
+                    .execute().use { if (it.code == 401 || it.code == 403) throw CloudError(AUTH_FAIL) }      // 405 = složka už je
+            }
+            list(a, "/${History.DIR}").let { if (moveOld(a, it)) list(a, "/${History.DIR}") else it }
         }
     }
+
+    private val OURS = Regex("(historie|mixy|playlisty|fronta|srdce|nastaveni|hrano)-[A-Za-z0-9]+(-\\d{4})?\\.json")
+
+    /**
+     * Do verze 1.6.0 byly soubory ve složce AudioForge přímo v kořenu cloudu. Přesune je a prázdnou složku smaže; cizích souborů se nedotkne.
+     * Kontroluje se pokaždé, starší verze na jiném zařízení tam totiž píše dál.
+     */
+    private fun moveOld(a: Account, there: List<Entry>): Boolean {
+        val dir = "/" + History.OLD_DIR
+        val old = runCatching { list(a, dir) }.getOrNull() ?: return false        // stará složka není
+        val have = there.associate { it.name to it.mtime }
+        var moved = false
+        runCatching {               // co se nepovede, zbude na příště; synchronizaci to nezdrží
+            var left = false
+            for (e in old) {
+                if (e.dir || !OURS.matches(e.name) || e.size > 20_000_000) { left = true; continue }
+                if (have[e.name].let { it == null || e.mtime > it }) { historyPut(a, e.name, fetch(a, "$dir/${e.name}")); moved = true }
+                if (a.type == "pcloud") pcloud(a, "deletefile", "path" to "$dir/${e.name}")
+                else call(Request.Builder().url(a.url + encode("$dir/${e.name}")).header("Authorization", auth(a)).delete().build()).close()
+            }
+            if (!left && list(a, dir).isEmpty()) {
+                if (a.type == "pcloud") pcloud(a, "deletefolder", "path" to dir)
+                else call(Request.Builder().url(a.url + encode(dir) + "/").header("Authorization", auth(a)).delete().build()).close()
+            }
+        }
+        return moved
+    }
+
+    private fun fetch(a: Account, path: String): ByteArray { val id = trackId(a.id, path); forget(id); return open(id).use { it.body!!.bytes() } }
+
 
     private fun auth(a: Account) = Credentials.basic(a.user, password(a.id), Charsets.UTF_8)
 
@@ -371,7 +405,7 @@ object Clouds {
                 val o = call(Request.Builder().url("${a.url}/uploadfile").post(form).build()).use { JSONObject(it.body!!.string()) }
                 if (o.optInt("result", -1) != 0) throw CloudError(if (o.optInt("result") == 2003) "pCloud nedovolil zápis" else "pCloud odpověděl chybou ${o.optInt("result")}")
             }
-            else -> call(Request.Builder().url(a.url + "/" + History.DIR + "/" + name).header("Authorization", auth(a)).put(b.toRequestBody(JSON)).build()).close()
+            else -> call(Request.Builder().url(a.url + encode("/${History.DIR}/$name")).header("Authorization", auth(a)).put(b.toRequestBody(JSON)).build()).close()
         }
     }
 
@@ -380,7 +414,7 @@ object Clouds {
             val u = graph(a, "$APPROOT:/$name").optString("@microsoft.graph.downloadUrl").ifEmpty { throw CloudError("Soubor nejde stáhnout") }
             call(Request.Builder().url(u).build()).use { it.body!!.bytes() }
         }
-        else -> { val id = trackId(a.id, "/${History.DIR}/$name"); forget(id); open(id).use { it.body!!.bytes() } }
+        else -> fetch(a, "/${History.DIR}/$name")
     }
 }
 

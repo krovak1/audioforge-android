@@ -20,7 +20,10 @@ import org.json.JSONObject
  * takže se v cloudu nic nepřepíše. Stejné soubory používá AudioForge pro počítač.
  */
 object History {
-    const val DIR = "AudioForge"
+    /** Složka v cloudu; na OneDrivu má aplikace svou, Aplikace/AudioForge. */
+    const val DIR = "Databáze/audioforge"
+    /** Do verze 1.6.0. */
+    const val OLD_DIR = "AudioForge"
     private val NAME = Regex("historie-([A-Za-z0-9]+)-(\\d{4})\\.json")
     private val prefs get() = App.prefs
     private val dir by lazy { File(App.ctx.filesDir, "historie").apply { mkdirs() } }

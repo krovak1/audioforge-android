@@ -1,5 +1,6 @@
 package cz.marek.audioforge
 
+import kotlin.math.ln
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.random.Random
@@ -168,60 +169,90 @@ object Home {
         return per.values.sumOf { min(it, PER_ARTIST) }
     }
 
+    private const val WORDS = "remaster\\w*|version|verze|edit|mix|remix|live|mono|stereo|feat|ft|bonus|single|album|explicit|original|extended|radio|club|demo|acoustic"
+    private val TAIL = Regex("\\s*(?:[(\\[][^()\\[\\]]*\\b(?:$WORDS)\\b[^()\\[\\]]*[)\\]]|\\s-\\s[^-]*\\b(?:$WORDS)\\b[^-]*|\\s(?:feat|ft)\\.?\\s.*)$")
+
+    /** Název bez „(Remastered 2011)“, „- Radio Edit“ a podobně: jiné vydání je pořád stejná skladba. */
+    fun core(title: String): String {
+        var t = fold(title)
+        while (true) {
+            val k = TAIL.replace(t, "").trim()
+            if (k.isEmpty() || k == t) return t
+            t = k
+        }
+    }
+
+    /** Klíč skladby společný pro všechny kopie i zařízení; stejný dělá home.song na počítači. */
+    fun song(t: Track) = lead(t) + "|" + core(t.title)
+
     /**
-     * Proud: hudba podle posluchače, která nekončí. Vychází z oblíbených interpretů a žánrů, nedávno hrané odloží,
-     * přeskakované ubere a každou čtvrtou skladbu vybere z těch, které ještě nehrály. [last] = konec fronty, [skips] = přeskočení podle interpreta.
+     * Proud: hudba podle posluchače, která nekončí. Vychází z oblíbených interpretů a stylů, přeskakované ubere a každou třetí skladbu vybere
+     * z těch, které ještě nehrály. Co hrálo za posledních čtrnáct dní ([heard]: klíč skladby → čas v s, ze všech zařízení), se nevrátí, dokud se
+     * nevystřídá půlka jeho stylu. [last] = konec fronty, [skips] = přeskočení podle interpreta.
      */
     fun stream(all: List<Track>, last: List<Track>, skips: Map<String, Double>, n: Int, rng: Random, now: Long,
-               /** Držet styl konce fronty pořád (pokračování po konci playlistu). */ keep: Boolean = false): List<Track> {
-        val pool = songs(all)
+               /** Držet styl konce fronty pořád (pokračování po konci playlistu). */ keep: Boolean = false, heard: Map<String, Long> = emptyMap()): List<Track> {
+        class Song(val t: Track, val lead: String, val key: String, val st: String, val album: String, val year: Int?) { var w = 0.0 }
+        val st = styles(songs(all))
+        val pool = songs(all).map { Song(it, lead(it), song(it), st[it.id].orEmpty(), fold(it.album), it.year.toIntOrNull()) }
         val who = HashMap<String, Int>()
-        val style = HashMap<String, Int>()
-        for (t in pool) {
-            val m = min(t.plays, 30) + if (t.fav) 10 else 0        // srdíčko platí jako deset poslechů interpreta i stylu
-            if (m > 0) { who.merge(lead(t), m, Int::plus); style.merge(fold(t.genre), m, Int::plus) }
+        val liked = HashMap<String, Int>()
+        val time = HashMap<String, Long>()
+        heard.forEach { (k, v) -> time[k] = v * 1000 }
+        for (x in pool) {
+            val m = min(x.t.plays, 30) + if (x.t.fav) 10 else 0        // srdíčko platí jako deset poslechů interpreta i stylu
+            if (m > 0) { who.merge(x.lead, m, Int::plus); liked.merge(x.st, m, Int::plus) }
+            if (x.t.last > 0) time.merge(x.key, x.t.last, ::maxOf)
+        }
+        val groups = pool.groupBy { it.st }
+        val acts = groups.mapValues { (_, l) -> l.distinctBy { it.lead }.size }
+        val rested = HashSet<String>()          // odpočívají: naposledy hrané skladby, nejvýš půlka každého stylu
+        for (l in groups.values) l.map { it.key }.distinct().let { g ->
+            rested += g.filter { (time[it] ?: 0) > now - 14 * DAY }.sortedByDescending { time[it] }.take(g.size / 2)
+        }
+        val today = HashMap<String, Int>()
+        time.forEach { (k, v) -> if (v > now - DAY) today.merge(k.substringBefore('|'), 1, Int::plus) }
+        fun weight(x: Song): Double {
+            val w = 1 + min(16.0, 2.4 * (who[x.lead] ?: 0).toDouble().pow(.5)) + (if (x.st.isEmpty()) 0.0 else .5 * (liked[x.st] ?: 0).toDouble().pow(.5)) + .3 * min(x.t.plays, 20) + if (x.t.fav) 4.0 else 0.0
+            val age = now - (time[x.key] ?: 0)
+            val rest = when { x.key in rested -> 1e-4; age < DAY / 6 -> .01; age < DAY -> .1; age < 7 * DAY -> .5; age < 30 * DAY -> .7; else -> 1.0 }
+            return w * rest * .75.pow(min(today[x.lead] ?: 0, 8)) * .5.pow((skips[x.lead] ?: 0.0).coerceAtMost(6.0))
         }
         val used = last.mapTo(HashSet()) { it.id }
-        val songs = last.mapTo(HashSet()) { lead(it) + "|" + fold(it.title) }
-        val out = ArrayList(last.takeLast(8))
+        val had = last.mapTo(HashSet()) { song(it) }
+        val base = pool.filter { it.t.id !in used && it.key !in had }.onEach { it.w = weight(it) }
+        val out = ArrayList(last.takeLast(20))
         val skip = out.size
-        fun weight(t: Track): Double {
-            val a = lead(t)
-            val w = 1 + 2.4 * (who[a] ?: 0).toDouble().pow(.5) + (if (t.genre.isEmpty()) 0.0 else .5 * (style[fold(t.genre)] ?: 0).toDouble().pow(.5)) + .3 * min(t.plays, 20) + if (t.fav) 4.0 else 0.0
-            val age = now - t.last
-            val rest = when { t.last == 0L -> 1.0; age < DAY / 6 -> .01; age < DAY -> .15; age < 7 * DAY -> .5; else -> 1.2 }
-            return w * rest * .5.pow((skips[a] ?: 0.0).coerceAtMost(6.0))
-        }
-        val st = styles(pool)
-        val base = pool.filter { it.id !in used }.map { it to weight(it) }
         repeat(n) { i ->
-            val near = out.takeLast(4).mapTo(HashSet()) { lead(it) }
             val disc = out.takeLast(8).mapTo(HashSet()) { fold(it.album) }.apply { remove("") }
             // styl se drží několik skladeb za sebou a pak se plynule vymění
             val tail = out.lastOrNull()
             // skladba mimo výběr (jiná kopie, bez značek) má styl aspoň podle žánru
-            val now0 = (if (keep && skip > 0) out[skip - 1] else tail)?.let { x -> st[x.id].orEmpty().ifEmpty { style(x.genre) } }.orEmpty()
-            val run = if (keep || now0.isEmpty()) 0 else out.takeLastWhile { st[it.id] == now0 }.size
+            val cur = (if (keep && skip > 0) out[skip - 1] else tail)?.let { x -> st[x.id].orEmpty().ifEmpty { style(x.genre) } }.orEmpty()
+            val near = out.takeLast(4).mapTo(HashSet()) { lead(it) }
+            val far = out.takeLast(((acts[cur] ?: 0) / 3).coerceIn(4, 8)).mapTo(HashSet()) { lead(it) }      // kde je interpretů dost, vrací se až po osmi
+            val run = if (keep || cur.isEmpty()) 0 else out.takeLastWhile { st[it.id] == cur }.size
             val y = tail?.year?.toIntOrNull()
-            fun near(t: Track): Double {
-                val same = now0.isEmpty() || st[t.id] == now0
-                val a = if (now0.isEmpty()) 1.0 else if (run >= 6) (if (same) .02 else 1.0) else if (same) 1.0 else if (keep) .0005 else .02
-                val z = t.year.toIntOrNull()
-                return a * if (y != null && z != null && kotlin.math.abs(y - z) > 10) .5 else 1.0
+            fun fit(x: Song): Double {
+                val same = cur.isEmpty() || x.st == cur
+                val a = if (cur.isEmpty()) 1.0 else if (run >= 6) (if (same) .02 else 1.0) else if (same) 1.0 else if (keep) .0005 else .02
+                return a * if (y != null && x.year != null && kotlin.math.abs(y - x.year) > 10) .5 else 1.0
             }
-            fun ok(t: Track) = t.id !in used && (lead(t) + "|" + fold(t.title)) !in songs
-            fun draw(f: (Track) -> Boolean): Track? {
-                var best: Track? = null
-                var top = -1.0
-                for ((t, w) in base) if (ok(t) && f(t)) { val x = rng.nextDouble().pow(1 / (w * near(t))); if (x > top) { top = x; best = t } }
+            fun draw(f: (Song) -> Boolean): Song? {
+                var best: Song? = null
+                var top = 0.0
+                for (x in base) if (x.t.id !in used && x.key !in had && f(x)) {
+                    val v = ln(1 - rng.nextDouble()) / (x.w * fit(x))       // logaritmus se nezaokrouhlí na nulu ani u malých vah
+                    if (best == null || v > top) { top = v; best = x }
+                }
                 return best
             }
-            val fresh = (skip + i) % 4 == 3
-            val t = (if (fresh) draw { it.plays == 0 && (now0.isEmpty() || st[it.id] == now0) && lead(it) !in near && fold(it.album) !in disc } else null)
-                ?: draw { lead(it) !in near && fold(it.album) !in disc } ?: draw { lead(it) != out.lastOrNull()?.let(::lead) } ?: draw { true } ?: return@repeat
-            out += t
-            used += t.id
-            songs += lead(t) + "|" + fold(t.title)
+            fun other(x: Song) = x.lead !in far && x.album !in disc
+            val x = (if ((skip + i) % 3 == 2) draw { it.t.plays == 0 && it.key !in time && (cur.isEmpty() || it.st == cur) && other(it) } else null)
+                ?: draw { other(it) } ?: draw { it.lead !in near && it.album !in disc } ?: draw { it.lead != out.lastOrNull()?.let(::lead) } ?: draw { true } ?: return@repeat
+            out += x.t
+            used += x.t.id
+            had += x.key
         }
         return out.drop(skip)
     }

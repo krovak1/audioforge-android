@@ -317,7 +317,7 @@ private fun HistoryPanel(vm: AppVM) {
     var ask by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Synced.look() } }
     Sect("Synchronizace s počítačem")
-    Text("Ve složce ${History.DIR} ve vašem cloudu jsou společné playlisty, oblíbené, Daily Mixy, historie poslechu pro Best of a místo, kde jste skončili. Společné je i nastavení: řady a velikost obrázků na Domů, filtr ID3 tagů, hraní po konci playlistu, hledání textů a oblíbená rádia. Ostatní nastavení se tam zálohuje zvlášť pro mobil a zvlášť pro počítač. Hesla ani přihlášení se nikam neukládají.", fontSize = 12.sp, color = Dim)
+    Text("Ve složce ${History.DIR} ve vašem cloudu (na OneDrivu Aplikace/AudioForge) jsou společné playlisty, oblíbené, Daily Mixy, historie poslechu pro Best of a místo, kde jste skončili. Společné je i nastavení: řady a velikost obrázků na Domů, filtr ID3 tagů, hraní po konci playlistu, hledání textů a oblíbená rádia. Ostatní nastavení se tam zálohuje zvlášť pro mobil a zvlášť pro počítač. Hesla ani přihlášení se nikam neukládají.", fontSize = 12.sp, color = Dim)
     if (vm.accounts.isEmpty()) return Text("Zatím jen v telefonu. Cloud připojíte na kartě Cloud.", fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         vm.accounts.forEach { a ->

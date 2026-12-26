@@ -165,7 +165,10 @@ object Engine {
         art()
         save()
         fill()
-        if (player.playWhenReady) Share.pushQueue()
+        if (player.playWhenReady) {
+            player.currentMediaItem?.let { track(it) }?.let(Share::noteHeard)
+            Share.pushQueue()
+        }
     }
 
     // --- prolínání skladeb ---
@@ -332,6 +335,7 @@ object Engine {
         // započítá se jako na Last.fm: polovina skladby nebo čtyři minuty
         if (p.isPlaying && t != null && !t.live && counted != t.id && duration > 30_000 && position > minOf(duration / 2, 240_000)) {
             counted = t.id
+            Share.noteHeard(t)
             if (flow) Quick.skipped(t, -.5)
             App.scope.launch(Dispatchers.IO) { App.db.played(t.id); Library.load() }
             History.played(t, heard)
