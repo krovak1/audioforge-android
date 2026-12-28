@@ -35,7 +35,7 @@ jobs:
       - name: Úkol
         env: { CO: "${{ needs.ukol.outputs.co }}" }
         run: |
-          export HODNOTA="$(jq -r '.hodnota // ""' google-play/ukol.json)"
+          export HODNOTA="$(jq -r '.hodnota64 // ""' google-play/ukol.json | base64 -d)"
           case "$CO" in dukaz) bash google-play/dukaz.sh;; klic|zaloha) bash google-play/predat.sh;; esac
           rm -rf "$RUNNER_TEMP/k"
       - uses: actions/upload-artifact@v4

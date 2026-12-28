@@ -1,0 +1,11 @@
+Přehrávač hudby, která je vaše: z telefonu, OneDrivu, pCloudu nebo vlastního serveru přes WebDAV.
+
+• Jedna knihovna z telefonu i cloudu, hudba se v cloudu jen čte
+• Denní mixy, náhodná alba a naposledy hrané
+• Internetová rádia z celého světa
+• Texty písní, ekvalizér, prolínání skladeb a šest vizualizací
+• Album, playlist i celou složku jde stáhnout do telefonu
+• Widgety na plochu, sluchátka a Bluetooth v autě
+• Časovač vypnutí a šest motivů
+
+Aplikace je zdarma, bez reklam a nákupů. Zdrojový kód: github.com/krovak1/audioforge-android
