@@ -1,8 +1,9 @@
 set -euo pipefail
-B=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+B="$ANDROID_HOME/build-tools/35.0.0"
 apk=vystup-play/universal.apk
-"$B/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/newcert"
-cert() { awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' "$1"; }
+"$B/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/newcert"
+cat "$RUNNER_TEMP/newcert"
+cert() { awk '/certificate SHA-256 digest:/ {print $NF}' "$1" | sort -u; }
 new=$(cert "$RUNNER_TEMP/newcert")
 [[ "$new" =~ ^[a-fA-F0-9]{64}$ ]]
 ! grep -i 'CN=Android Debug' "$RUNNER_TEMP/newcert" || exit 1
