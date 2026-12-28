@@ -6,12 +6,12 @@ plugins {
 
 android {
     namespace = "cz.marek.audioforge"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "cz.marek.audioforge"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 9
         versionName = "1.6.1"
     }

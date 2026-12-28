@@ -1,0 +1,117 @@
+# Podpis a Google Play. Spouští ho vse.sh zápisem do google-play/ukol.json na větvi google-play, větev main se nemění.
+name: Podpis a Google Play
+on:
+  push:
+    branches: [google-play]
+permissions: { contents: read }
+concurrency: { group: google-play, cancel-in-progress: true }
+env:
+  BALICEK: cz.marek.audioforge
+jobs:
+  ukol:
+    runs-on: ubuntu-latest
+    outputs: { co: "${{ steps.u.outputs.co }}", kam: "${{ steps.u.outputs.kam }}" }
+    steps:
+      - uses: actions/checkout@v5
+        with: { sparse-checkout: google-play, sparse-checkout-cone-mode: false }
+      - id: u
+        run: |
+          co=$(jq -r '.co // ""' google-play/ukol.json); kam=$(jq -r '.kam // ""' google-play/ukol.json)
+          case "$co" in otisk|dukaz|klic|zaloha|aab|vydej) ;; *) echo "::error::Neznámý úkol"; exit 1;; esac
+          case "$kam" in ""|internal|alpha|production) ;; *) echo "::error::Neznámý cíl"; exit 1;; esac
+          echo "co=$co" >> "$GITHUB_OUTPUT"; echo "kam=$kam" >> "$GITHUB_OUTPUT"
+  klic:
+    needs: ukol
+    if: contains(fromJSON('["otisk","dukaz","klic","zaloha"]'), needs.ukol.outputs.co)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { sparse-checkout: google-play, sparse-checkout-cone-mode: false }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "17" }
+      - name: Podpisový klíč
+        env: { K: "${{ secrets.KEYSTORE_BASE64 }}", P: "${{ secrets.KEYSTORE_PASSWORD }}" }
+        run: bash google-play/klic.sh
+      - name: Úkol
+        env: { CO: "${{ needs.ukol.outputs.co }}" }
+        run: |
+          export HODNOTA="$(jq -r '.hodnota // ""' google-play/ukol.json)"
+          case "$CO" in dukaz) bash google-play/dukaz.sh;; klic|zaloha) bash google-play/predat.sh;; esac
+          rm -rf "$RUNNER_TEMP/k"
+      - uses: actions/upload-artifact@v4
+        if: needs.ukol.outputs.co != 'otisk'
+        with: { name: vysledek, path: ven, retention-days: 2, if-no-files-found: error }
+  aab:
+    needs: ukol
+    if: contains(fromJSON('["aab","vydej"]'), needs.ukol.outputs.co)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "17" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.11.1" }
+      - name: Sestavit AAB
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          yes | "$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)" --licenses >/dev/null || true
+          mkdir -p vystup-play; bash google-play/sestav.sh
+      - name: Podpisový klíč
+        env: { K: "${{ secrets.KEYSTORE_BASE64 }}", P: "${{ secrets.KEYSTORE_PASSWORD }}", ZKUSEBNI: "${{ needs.ukol.outputs.co == 'aab' && 'ano' || '' }}" }
+        run: bash google-play/klic.sh
+      - name: Podepsat a zkontrolovat
+        env: { CO: "${{ needs.ukol.outputs.co }}" }
+        run: bash google-play/podpis-aab.sh; rm -rf "$RUNNER_TEMP/k"
+      - uses: actions/upload-artifact@v4
+        with: { name: vysledek, path: vystup-play/app.aab, retention-days: 14 }
+      - uses: actions/upload-artifact@v4
+        with: { name: zkouska, path: vystup-play/universal.apk, retention-days: 2 }
+  zkouska:
+    needs: aab
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with: { sparse-checkout: google-play, sparse-checkout-cone-mode: false }
+      - uses: actions/download-artifact@v4
+        with: { name: zkouska, path: vystup-play }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm; pip install -q pillow
+      - uses: reactivecircus/android-emulator-runner@v2
+        env: { CEKAT: "20" }
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          ram-size: 4096M
+          disk-size: 8G
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash google-play/zkouska.sh
+  play:
+    needs: [ukol, aab, zkouska]
+    if: needs.ukol.outputs.co == 'vydej'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { sparse-checkout: google-play, sparse-checkout-cone-mode: false }
+      - uses: actions/download-artifact@v4
+        with: { name: vysledek }
+      - name: Odeslat na Google Play
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT }}
+          KAM: ${{ needs.ukol.outputs.kam || 'alpha' }}
+          LC_ALL: C.UTF-8
+          FASTLANE_SKIP_UPDATE_CHECK: "1"
+        run: |
+          [ -n "$PLAY_JSON" ] || { echo "::error::Chybí přístup ke Google Play. Uloží ho vse.sh ucet."; exit 1; }
+          printf '%s' "$PLAY_JSON" > "$RUNNER_TEMP/play.json"; command -v fastlane >/dev/null || sudo gem install fastlane --no-document
+          fastlane supply --package_name "$BALICEK" --json_key "$RUNNER_TEMP/play.json" --aab app.aab --track "$KAM" --release_status completed \
+            --metadata_path google-play/metadata --skip_upload_apk true --skip_upload_changelogs true
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/play.json"
