@@ -3,6 +3,7 @@ name: Podpis a Google Play
 on:
   push:
     branches: [google-play]
+    paths: [google-play/ukol.json]
 permissions: { contents: read }
 concurrency: { group: google-play, cancel-in-progress: true }
 env:
@@ -17,7 +18,7 @@ jobs:
       - id: u
         run: |
           co=$(jq -r '.co // ""' google-play/ukol.json); kam=$(jq -r '.kam // ""' google-play/ukol.json)
-          case "$co" in otisk|dukaz|klic|zaloha|aab|vydej) ;; *) echo "::error::Neznámý úkol"; exit 1;; esac
+          case "$co" in otisk|dukaz|klic|zaloha|aab|vydej|github|oba) ;; *) echo "::error::Neznámý úkol"; exit 1;; esac
           case "$kam" in ""|internal|alpha|production) ;; *) echo "::error::Neznámý cíl"; exit 1;; esac
           echo "co=$co" >> "$GITHUB_OUTPUT"; echo "kam=$kam" >> "$GITHUB_OUTPUT"
   klic:
@@ -43,7 +44,7 @@ jobs:
         with: { name: vysledek, path: ven, retention-days: 2, if-no-files-found: error }
   aab:
     needs: ukol
-    if: contains(fromJSON('["aab","vydej"]'), needs.ukol.outputs.co)
+    if: contains(fromJSON('["aab","vydej","github","oba"]'), needs.ukol.outputs.co)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -54,6 +55,10 @@ jobs:
         with: { node-version: 22 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.11.1" }
+      - name: Číslo aktualizace a původní certifikát
+        if: needs.ukol.outputs.co == 'github' || needs.ukol.outputs.co == 'oba'
+        env: { GH_TOKEN: "${{ github.token }}", OLD_TAG: "v1.6.1", OLD_FILE: "AudioForge-1.6.1.apk" }
+        run: bash google-play/verze.sh
       - name: Sestavit AAB
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
@@ -64,7 +69,11 @@ jobs:
         run: bash google-play/klic.sh
       - name: Podepsat a zkontrolovat
         env: { CO: "${{ needs.ukol.outputs.co }}" }
-        run: bash google-play/podpis-aab.sh; rm -rf "$RUNNER_TEMP/k"
+        run: |
+          set -euo pipefail
+          trap 'rm -rf "$RUNNER_TEMP/k"' EXIT
+          bash google-play/podpis-aab.sh
+          if [[ "$CO" == github || "$CO" == oba ]]; then bash google-play/kontrola.sh; fi
       - uses: actions/upload-artifact@v4
         with: { name: vysledek, path: vystup-play/app.aab, retention-days: 14 }
       - uses: actions/upload-artifact@v4
@@ -95,7 +104,7 @@ jobs:
           script: bash google-play/zkouska.sh
   play:
     needs: [ukol, aab, zkouska]
-    if: needs.ukol.outputs.co == 'vydej'
+    if: needs.ukol.outputs.co == 'vydej' || needs.ukol.outputs.co == 'oba'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -115,3 +124,24 @@ jobs:
             --metadata_path google-play/metadata --skip_upload_apk true --skip_upload_changelogs true
       - if: always()
         run: rm -f "$RUNNER_TEMP/play.json"
+  github:
+    needs: [ukol, aab, zkouska, play]
+    if: always() && !cancelled() && needs.aab.result == 'success' && needs.zkouska.result == 'success' && (needs.ukol.outputs.co == 'github' || (needs.ukol.outputs.co == 'oba' && needs.play.result == 'success'))
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false, sparse-checkout: google-play }
+      - uses: actions/download-artifact@v4
+        with: { name: zkouska, path: hotovo }
+      - name: Vydat ověřené APK
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -euo pipefail
+          V=$(jq -er .version google-play/ukol.json)
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          cd hotovo
+          file="AudioForge-${V}.apk"
+          mv universal.apk "$file"
+          sha256sum "$file" > SHA256SUMS.txt
+          gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Android $V" --notes "Android 16 (API 36). Podpis odpovídá předchozímu vydání. Kontrolní součet APK je v SHA256SUMS.txt." --latest "$file" SHA256SUMS.txt

@@ -20,4 +20,4 @@ done < <(find "$W" -path '*arm64-v8a*' -name '*.so' -o -path '*x86_64*' -name '*
 [ $Z = 0 ] && echo "16KB OK ($(find "$W" -name '*.so' | wc -l) knihoven)"
 bt build-apks --bundle="$A" --output="$RUNNER_TEMP/u.apks" --mode=universal --ks="$D/klic" --ks-pass="file:$D/heslo" --ks-key-alias="$(cat "$D/alias")"
 unzip -q -o "$RUNNER_TEMP/u.apks" universal.apk -d vystup-play; ls -la vystup-play
-if [ $Z = 1 ] && [ "$CO" = vydej ]; then exit 1; fi
+if [ $Z = 1 ] && [ "$CO" != aab ]; then exit 1; fi
